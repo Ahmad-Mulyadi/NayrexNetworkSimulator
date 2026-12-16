@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSaveSlot(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 60 &&
+             data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 60 &&
+             data.day is int && data.day >= 1 && data.day <= 100000 &&
+             data.month is int && data.month >= 1 && data.month <= 12 &&
+             data.year is int && data.year >= 2020 && data.year <= 2200 &&
+             data.balance is int && data.balance >= -10000000000 && data.balance <= 1000000000000 &&
+             data.reputation is int && data.reputation >= 0 && data.reputation <= 100 &&
+             data.officeLevel is int && data.officeLevel >= 1 && data.officeLevel <= 4 &&
+             data.activeCustomers is int && data.activeCustomers >= 0 && data.activeCustomers <= 100000 &&
+             data.employeesCount is int && data.employeesCount >= 0 && data.employeesCount <= 1000 &&
+             data.stateJson is string && data.stateJson.size() >= 2 && data.stateJson.size() <= 650000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/save_slots/{slotId} {
+      allow get: if isOwner(userId) && isValidId(slotId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(slotId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'slotName', 'companyName', 'day', 'month', 'year',
+                         'balance', 'reputation', 'officeLevel', 'activeCustomers',
+                         'employeesCount', 'stateJson', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'slotName', 'companyName', 'day', 'month', 'year',
+                         'balance', 'reputation', 'officeLevel', 'activeCustomers',
+                         'employeesCount', 'stateJson', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSaveSlot(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(slotId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSaveSlot(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'slotName', 'companyName', 'day', 'month', 'year',
+                         'balance', 'reputation', 'officeLevel', 'activeCustomers',
+                         'employeesCount', 'stateJson', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(slotId);
+    }
+  }
+}

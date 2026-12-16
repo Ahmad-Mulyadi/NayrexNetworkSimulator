@@ -1,0 +1,848 @@
+package com.example.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.model.*
+import com.example.ui.theme.*
+import kotlinx.coroutines.delay
+
+@Composable
+fun FieldStepBannerOverlay(
+    session: FieldSession,
+    job: JobOrder,
+    onChooseSpot: (String) -> Unit
+) {
+    if (session.stepIndex != 1) return
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        StickyPaperCard(
+            tapeAtTopCenter = true,
+            modifier = Modifier.widthIn(max = 560.dp)
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "SURVEI TITIK ROUTER — ${job.customerName.uppercase()}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = NayrexTextPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "Pilih titik pemasangan terbaik agar jangkauan sinyal pelanggan optimal sebelum merakit router 3D:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NayrexTextSecondary
+                )
+                val spots = listOf(
+                    "Ruang Tamu Tengah" to "Sinyal merata ke semua kamar (Optimal)",
+                    "Teras Depan" to "Kabel lebih pendek, jangkauan halaman kuat",
+                    "Ruang Kerja / Kasir" to "Koneksi LAN stabil dekat meja komputer"
+                )
+                spots.forEach { (spot, desc) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NayrexNavySurface)
+                            .border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
+                            .clickable { onChooseSpot(spot) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Router, contentDescription = null, tint = NayrexCyanBright)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(spot, fontWeight = FontWeight.Bold, color = NayrexTextPrimary)
+                            Text(desc, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = NayrexCyanBright)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RepairMinigameOverlay(
+    session: FieldSession,
+    job: JobOrder,
+    inventory: InventoryState,
+    balance: Long,
+    timeFormatted: String,
+    learnModeEnabled: Boolean,
+    onToggleLearnMode: (Boolean) -> Unit,
+    onOpenPause: () -> Unit,
+    onExitRepair: () -> Unit,
+    onUpdate3dVisuals: (signalQuality: Float, coverOpen: Boolean, ledFault: Boolean) -> Unit,
+    onCompleteMinigame: (score: Int) -> Unit
+) {
+    val currentType = job.minigameSequence.getOrNull(session.minigameIndex) ?: MinigameType.INTERNET_TESTING
+    var showPreTutorial by remember(currentType, session.minigameIndex) { mutableStateOf(true) }
+    var showHelpStrip by remember(currentType, session.minigameIndex) { mutableStateOf(false) }
+    var showPartsDrawer by remember { mutableStateOf(false) }
+    var resetCounter by remember(currentType, session.minigameIndex) { mutableIntStateOf(0) }
+
+    val defaultToolIndex = when (currentType) {
+        MinigameType.ROUTER_ASSEMBLY, MinigameType.ROUTER_TROUBLESHOOTING -> 0
+        MinigameType.DEVICE_DIAGNOSIS, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING -> 1
+        MinigameType.CABLE_CONNECTION -> 2
+        MinigameType.NETWORK_CONFIG, MinigameType.CUSTOMER_COMPLAINT -> 3
+    }
+    var selectedTool by remember(currentType, session.minigameIndex) { mutableIntStateOf(defaultToolIndex) }
+
+    val cardBg = Color(0xEB141D2E)
+    val cardBorder = Color(0xFF2D4163)
+    val ticketNum = job.id.filter { it.isDigit() }.ifBlank { "1" }.padStart(3, '0')
+    val totalSteps = job.minigameSequence.size.coerceAtLeast(1)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        // TOP-LEFT: Floating Ticket Card & Step Dots
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .widthIn(min = 210.dp, max = 248.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(cardBg)
+                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(NayrexCyanBright)
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "TICKET #$ticketNum",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NayrexCyanBright,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Surface(
+                        color = if (session.isLearnMode || learnModeEnabled) NayrexEmerald else Color(0xFF1E3252),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (session.isLearnMode || learnModeEnabled) "BELAJAR" else if (session.isOfficeBenchRepair) "MEJA 3D" else "LAPANGAN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = cardBorder)
+                TicketMiniRow("Pelanggan", job.customerName)
+                TicketMiniRow("Tipe", if (job.type == JobType.SERVICE_REPAIR) "Servis Perangkat" else "Pasang Baru")
+                TicketMiniRow("Keluhan", job.issueSummary)
+
+                HorizontalDivider(color = cardBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Langkah ${session.minigameIndex + 1}/$totalSteps",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NayrexTextSecondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (i in 0 until totalSteps) {
+                            val done = i < session.minigameIndex
+                            val active = i == session.minigameIndex
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        when {
+                                            done -> NayrexEmerald
+                                            active -> NayrexCyanBright
+                                            else -> NayrexNavyElevated
+                                        }
+                                    )
+                                    .border(1.dp, if (active) Color.White else cardBorder, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (done) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                } else {
+                                    Text(
+                                        "${i + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) NayrexOnAccent else NayrexTextMuted,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = currentType.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NayrexTextPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // TOP-RIGHT: Telemetry & Action Controls
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = cardBg,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.border(1.dp, cardBorder, RoundedCornerShape(10.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(formatRupiah(balance), style = MaterialTheme.typography.labelLarge, color = NayrexEmerald, fontWeight = FontWeight.ExtraBold)
+                        Text("•", color = NayrexTextMuted)
+                        Text(timeFormatted, style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+                    }
+                }
+                WorkbenchMiniActionChip(icon = Icons.Default.Tune, label = "Jeda", tint = NayrexCyanBright, tag = "workbench_pause_button", onClick = onOpenPause)
+                WorkbenchMiniActionChip(icon = Icons.Default.PauseCircleOutline, label = "Tunda", tint = NayrexAmber, tag = "workbench_defer_button", onClick = onExitRepair)
+                WorkbenchMiniActionChip(icon = Icons.Default.HelpOutline, label = "Tips", tint = NayrexCyanBright, tag = "workbench_help_button") {
+                    showHelpStrip = !showHelpStrip
+                }
+                WorkbenchMiniActionChip(icon = Icons.Default.Refresh, label = "Ulangi", tint = NayrexTextPrimary, tag = "workbench_reset_button") {
+                    resetCounter++
+                }
+            }
+
+            if (showHelpStrip) {
+                Surface(
+                    color = cardBg,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .widthIn(max = 360.dp)
+                        .border(1.dp, NayrexCyanBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                ) {
+                    Text(
+                        text = "Tips: ${currentType.proTip}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NayrexTextPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+
+        // BOTTOM-LEFT: 4 Circular Technician Tools Dock
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .clip(RoundedCornerShape(16.dp))
+                .background(cardBg)
+                .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val tools = listOf(
+                Triple("Obeng", Icons.Default.Build, NayrexCyanBright),
+                Triple("Tester", Icons.Default.Speed, NayrexEmerald),
+                Triple("Splicer", Icons.Default.FlashOn, NayrexAmber),
+                Triple("Pinset", Icons.Default.PrecisionManufacturing, NayrexBlue)
+            )
+            tools.forEachIndexed { idx, (label, icon, accent) ->
+                val isSelected = selectedTool == idx
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { selectedTool = idx }
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(19.dp))
+                            .background(if (isSelected) accent.copy(alpha = 0.25f) else NayrexNavySurface)
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) accent else cardBorder,
+                                shape = RoundedCornerShape(19.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = label, tint = if (isSelected) accent else NayrexTextSecondary, modifier = Modifier.size(19.dp))
+                    }
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = if (isSelected) accent else NayrexTextMuted)
+                }
+            }
+        }
+
+        // BOTTOM-RIGHT: Laci Part Live Stock Drawer
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (showPartsDrawer) {
+                Surface(
+                    color = cardBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .widthIn(min = 210.dp, max = 250.dp)
+                        .border(1.dp, NayrexCyanBright.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("LACI PART KANTOR", style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.ExtraBold)
+                        HorizontalDivider(color = cardBorder)
+                        StockDrawerRow("Router WiFi", inventory.routers, job.requiredRouters)
+                        StockDrawerRow("Kabel Fiber", inventory.fiberCables, job.requiredCables)
+                        StockDrawerRow("Konektor SC", inventory.connectors, job.requiredConnectors)
+                        StockDrawerRow("Modem ONT", inventory.modems, 0)
+                    }
+                }
+            }
+
+            Surface(
+                color = if (showPartsDrawer) NayrexCyanBright else cardBg,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .border(1.2.dp, NayrexCyanBright.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .clickable { showPartsDrawer = !showPartsDrawer }
+                    .testTag("workbench_parts_drawer_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Inventory2,
+                        contentDescription = "Laci Part",
+                        tint = if (showPartsDrawer) NayrexOnAccent else NayrexCyanBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        "Laci Part",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (showPartsDrawer) NayrexOnAccent else NayrexTextPrimary,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+
+        // BOTTOM-CENTER: Sleek Compact Workbench Action Dock (keeps central 3D model + hands unobstructed)
+        StickyPaperCard(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(0.54f)
+                .widthIn(min = 380.dp, max = 560.dp)
+        ) {
+            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (showPreTutorial) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "LANGKAH: ${currentType.title.uppercase()}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NayrexCyanBright,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Mode Belajar", style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+                                Switch(checked = learnModeEnabled, onCheckedChange = onToggleLearnMode)
+                            }
+                        }
+                        currentType.tutorialSteps.take(2).forEach { line ->
+                            Text("• $line", style = MaterialTheme.typography.bodySmall, color = NayrexTextSecondary, maxLines = 2)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Tip: ${currentType.proTip}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NayrexCyanBright,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = { showPreTutorial = false },
+                                colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("start_minigame_step_button")
+                            ) {
+                                Text("Mulai Tahap", fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                } else {
+                    key(currentType, session.minigameIndex, resetCounter) {
+                        when (currentType) {
+                            MinigameType.ROUTER_ASSEMBLY -> RouterAssemblyGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CABLE_CONNECTION -> CableConnectionGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.ROUTER_TROUBLESHOOTING -> RouterTroubleshootingGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.DEVICE_DIAGNOSIS -> DeviceDiagnosisGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.NETWORK_CONFIG -> NetworkConfigGame(job, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.SIGNAL_CALIBRATION -> SignalCalibrationGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.INTERNET_TESTING -> InternetTestingGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CUSTOMER_COMPLAINT -> CustomerComplaintGame(job, onUpdate3dVisuals, onCompleteMinigame)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TicketMiniRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
+        Spacer(Modifier.width(6.dp))
+        Text(value, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun WorkbenchMiniActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = Color(0xEB141D2E),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .border(1.dp, Color(0xFF2D4163), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun StockDrawerRow(label: String, stock: Int, required: Int) {
+    val ok = stock >= required
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
+        Text(
+            text = if (required > 0) "$stock pcs (Butuh $required)" else "$stock pcs",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (ok) NayrexEmerald else NayrexCrimson,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun CustomerComplaintGame(
+    job: JobOrder,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    LaunchedEffect(Unit) { onUpdate3d(0.45f, false, true) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Keluhan ${job.customerName}: \"${job.issueSummary}\"",
+            color = NayrexTextPrimary,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            "Tentukan langkah penanganan teknis yang paling tepat:",
+            style = MaterialTheme.typography.bodySmall,
+            color = NayrexTextSecondary
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = { onDone(96) },
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Periksa Optik, Reset & Kalibrasi Channel", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(
+                onClick = { onDone(76) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Restart Modem Jarak Jauh Saja", color = NayrexTextPrimary, style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(
+                onClick = { onDone(62) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Minta Tunggu Tanpa Pengecekan", color = NayrexCrimson, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouterAssemblyGame(
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    val parts = listOf("PCB Mainboard", "Heatsink Chipset", "Modul WiFi Dual-Band", "Casing & 4 Antena")
+    var step by remember { mutableIntStateOf(0) }
+    var mistakes by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(step) {
+        onUpdate3d(0.4f + step * 0.15f, step < 3, false)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Pasang komponen router berurutan (${step}/${parts.size}):", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            parts.forEachIndexed { idx, part ->
+                val installed = idx < step
+                Button(
+                    onClick = {
+                        if (idx == step) {
+                            step++
+                            if (step >= parts.size) {
+                                onDone((100 - mistakes * 10).coerceAtLeast(65))
+                            }
+                        } else if (!installed) {
+                            mistakes++
+                        }
+                    },
+                    enabled = !installed,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (installed) NayrexEmerald else NayrexNavyElevated,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) {
+                    Text(if (installed) "Terpasang" else "${idx + 1}. $part", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CableConnectionGame(
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    val pairs = listOf(
+        "Kabel Fiber Hijau (SC-APC)" to "Port PON Optik",
+        "Kabel Biru Cat6" to "Port WAN Biru",
+        "Kabel Kuning Patch" to "Port LAN 1",
+        "Adaptor 12V DC" to "Port Power"
+    )
+    var selectedCable by remember { mutableStateOf<String?>(null) }
+    var matched by remember { mutableStateOf(setOf<String>()) }
+    var mistakes by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(matched) {
+        onUpdate3d(0.3f + matched.size * 0.17f, false, matched.size < pairs.size)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Pilih kabel lalu hubungkan ke port yang sesuai (${matched.size}/4):", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pairs.forEach { (cable, _) ->
+                    val isMatched = cable in matched
+                    val isSel = selectedCable == cable
+                    OutlinedButton(
+                        onClick = { if (!isMatched) selectedCable = cable },
+                        enabled = !isMatched,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = when {
+                                isMatched -> NayrexEmerald.copy(alpha = 0.22f)
+                                isSel -> NayrexCyanBright.copy(alpha = 0.28f)
+                                else -> NayrexNavySurface
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(cable, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary)
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pairs.reversed().forEach { (cable, port) ->
+                    val isMatched = cable in matched
+                    Button(
+                        onClick = {
+                            if (selectedCable == cable) {
+                                matched = matched + cable
+                                selectedCable = null
+                                if (matched.size == pairs.size) {
+                                    onDone((100 - mistakes * 8).coerceAtLeast(65))
+                                }
+                            } else if (selectedCable != null) {
+                                mistakes++
+                            }
+                        },
+                        enabled = !isMatched,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isMatched) NayrexEmerald else NayrexBlue
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(port, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouterTroubleshootingGame(
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var openCover by remember { mutableStateOf(false) }
+    var inspected by remember { mutableStateOf(false) }
+    var fixed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openCover, fixed) {
+        onUpdate3d(if (fixed) 0.96f else 0.45f, openCover, !fixed)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Indikator LED LOS menyala MERAH pada router 3D!", color = NayrexCrimson, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = { openCover = true },
+                enabled = !openCover,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexNavyElevated, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("1. Buka Casing 3D") }
+
+            Button(
+                onClick = { inspected = true },
+                enabled = openCover && !inspected,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("2. Scan Jalur Optik") }
+
+            Button(
+                onClick = {
+                    fixed = true
+                    onDone(94)
+                },
+                enabled = inspected && !fixed,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("3. Ganti Patchcord & Reset") }
+        }
+    }
+}
+
+@Composable
+private fun DeviceDiagnosisGame(
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    LaunchedEffect(Unit) { onUpdate3d(0.55f, true, true) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Telemetry Perangkat: RX Optical = -31.8 dBm (Kritis) | Temp = 48°C | Packet Loss = 18%", color = NayrexCrimson, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Text("Pilih diagnosis akar masalah yang tepat:", color = NayrexTextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onDone(68) }, modifier = Modifier.weight(1f)) {
+                Text("Overheat CPU Router", color = NayrexTextPrimary, style = MaterialTheme.typography.labelSmall)
+            }
+            Button(
+                onClick = { onDone(98) },
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Redaman Kabel Fiber Tinggi (Splice Ulang)", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(onClick = { onDone(70) }, modifier = Modifier.weight(1f)) {
+                Text("Client Lupa Password", color = NayrexTextPrimary, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkConfigGame(
+    job: JobOrder,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var ssid by remember { mutableStateOf("Nayrex_${job.customerName.take(6)}") }
+    var vlan by remember { mutableStateOf("100") }
+    var pppoeUser by remember { mutableStateOf("nrx_${job.customerId.take(6)}") }
+    var dns by remember { mutableStateOf("1.1.1.1") }
+
+    LaunchedEffect(Unit) { onUpdate3d(0.85f, false, false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Konfigurasi Mikrotik / ONT untuk ${job.customerName}:", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = ssid, onValueChange = { ssid = it }, label = { Text("WiFi SSID") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = vlan, onValueChange = { vlan = it }, label = { Text("VLAN ID (100)") }, singleLine = true, modifier = Modifier.weight(0.7f))
+            OutlinedTextField(value = pppoeUser, onValueChange = { pppoeUser = it }, label = { Text("PPPoE User") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = dns, onValueChange = { dns = it }, label = { Text("DNS") }, singleLine = true, modifier = Modifier.weight(0.7f))
+        }
+        Button(
+            onClick = {
+                val score = if (vlan == "100" && ssid.isNotBlank() && pppoeUser.isNotBlank()) 96 else 75
+                onDone(score)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
+            modifier = Modifier.align(Alignment.End)
+        ) { Text("Terapkan Konfigurasi", fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+private fun SignalCalibrationGame(
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var angleSlider by remember { mutableFloatStateOf(0.25f) }
+    var channelSlider by remember { mutableFloatStateOf(0.8f) }
+    val dist = kotlin.math.abs(angleSlider - 0.72f) + kotlin.math.abs(channelSlider - 0.45f)
+    val quality = (1f - dist * 0.9f).coerceIn(0.2f, 0.99f)
+
+    LaunchedEffect(quality) {
+        onUpdate3d(quality, false, quality < 0.75f)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text("Putar sudut antena 3D & channel hingga kualitas sinyal > 88%", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+            Text(
+                "Sinyal: ${(quality * 100).toInt()}%",
+                color = if (quality >= 0.88f) NayrexEmerald else NayrexCyanBright,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Slider(value = angleSlider, onValueChange = { angleSlider = it })
+        Slider(value = channelSlider, onValueChange = { channelSlider = it })
+        Button(
+            onClick = { onDone((quality * 100).toInt()) },
+            enabled = quality >= 0.80f,
+            colors = ButtonDefaults.buttonColors(containerColor = if (quality >= 0.88f) NayrexEmerald else NayrexBlue, contentColor = Color.White),
+            modifier = Modifier.align(Alignment.End)
+        ) {
+            Text(if (quality >= 0.88f) "Kunci Kalibrasi Optimal" else "Sesuaikan Sinyal (>80%)")
+        }
+    }
+}
+
+@Composable
+private fun InternetTestingGame(
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var running by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var finished by remember { mutableStateOf(false) }
+
+    LaunchedEffect(running) {
+        if (running) {
+            onUpdate3d(0.98f, false, false)
+            for (i in 1..20) {
+                delay(70L)
+                progress = i / 20f
+            }
+            finished = true
+            running = false
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Uji Koneksi Akhir & SLA Pelanggan", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(10.dp), color = NayrexEmerald)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val dl = (progress * 52.4f).toInt()
+            val ul = (progress * 24.8f).toInt()
+            val ping = if (progress > 0f) 9 else 0
+            Text("Download: $dl Mbps  |  Upload: $ul Mbps  |  Ping: $ping ms", style = MaterialTheme.typography.labelLarge, color = NayrexEmerald, fontWeight = FontWeight.Bold)
+
+            if (!finished) {
+                Button(
+                    onClick = { running = true },
+                    enabled = !running,
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue),
+                    modifier = Modifier.testTag("start_speedtest_button")
+                ) {
+                    Text(if (running) "Menguji..." else "Mulai SpeedTest")
+                }
+            } else {
+                Button(
+                    onClick = { onDone(97) },
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald),
+                    modifier = Modifier.testTag("finish_job_button")
+                ) {
+                    Text("Selesaikan & Tagih Pelanggan")
+                }
+            }
+        }
+    }
+}

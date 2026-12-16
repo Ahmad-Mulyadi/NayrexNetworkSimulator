@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "SaveSlot": {
+      "title": "SaveSlot",
+      "description": "Cloud-backed game save snapshot for Nayrex Network Simulator belonging to an authenticated player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the player."
+        },
+        "slotName": {
+          "type": "string",
+          "description": "Display name of the save slot (e.g. Autosave, Manual Save)."
+        },
+        "companyName": {
+          "type": "string",
+          "description": "ISP company name."
+        },
+        "day": {
+          "type": "integer",
+          "description": "Current in-game day."
+        },
+        "month": {
+          "type": "integer",
+          "description": "Current in-game month."
+        },
+        "year": {
+          "type": "integer",
+          "description": "Current in-game year."
+        },
+        "balance": {
+          "type": "integer",
+          "description": "Company cash balance in IDR."
+        },
+        "reputation": {
+          "type": "integer",
+          "description": "Company reputation score (0-100)."
+        },
+        "officeLevel": {
+          "type": "integer",
+          "description": "Current office level (1-4)."
+        },
+        "activeCustomers": {
+          "type": "integer",
+          "description": "Count of active subscribers."
+        },
+        "employeesCount": {
+          "type": "integer",
+          "description": "Count of hired employees."
+        },
+        "stateJson": {
+          "type": "string",
+          "description": "Serialized full game state payload."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial save creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest save sync (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "slotName",
+        "companyName",
+        "day",
+        "month",
+        "year",
+        "balance",
+        "reputation",
+        "officeLevel",
+        "activeCustomers",
+        "employeesCount",
+        "stateJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/save_slots/{slotId}": {
+      "schema": {
+        "$ref": "#/entities/SaveSlot"
+      },
+      "description": "User-isolated cloud save slots for Nayrex Network Simulator."
+    }
+  }
+}

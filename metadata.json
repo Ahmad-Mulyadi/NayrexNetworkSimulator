@@ -1,0 +1,6 @@
+{
+  "name": "Nayrex Network",
+  "description": "2.5D & 3D ISP business simulator where you play as Derrex building Nayrex Network from a small startup into a major internet provider.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
