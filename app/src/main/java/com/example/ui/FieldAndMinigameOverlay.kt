@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.SoundEffect
 import com.example.model.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
@@ -87,8 +88,12 @@ fun RepairMinigameOverlay(
     inventory: InventoryState,
     balance: Long,
     timeFormatted: String,
+    weather: WeatherType,
+    repairWork: RepairWorkState,
     learnModeEnabled: Boolean,
     onToggleLearnMode: (Boolean) -> Unit,
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
     onOpenPause: () -> Unit,
     onExitRepair: () -> Unit,
     onUpdate3dVisuals: (signalQuality: Float, coverOpen: Boolean, ledFault: Boolean) -> Unit,
@@ -100,13 +105,17 @@ fun RepairMinigameOverlay(
     var showPartsDrawer by remember { mutableStateOf(false) }
     var resetCounter by remember(currentType, session.minigameIndex) { mutableIntStateOf(0) }
 
-    val defaultToolIndex = when (currentType) {
-        MinigameType.ROUTER_ASSEMBLY, MinigameType.ROUTER_TROUBLESHOOTING -> 0
-        MinigameType.DEVICE_DIAGNOSIS, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING -> 1
-        MinigameType.CABLE_CONNECTION -> 2
-        MinigameType.NETWORK_CONFIG, MinigameType.CUSTOMER_COMPLAINT -> 3
+    val recommendedTool = when (currentType) {
+        MinigameType.ROUTER_ASSEMBLY, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.COMPONENT_REPLACE, MinigameType.CABLE_CONNECTION -> WorkbenchTool.OBENG
+        MinigameType.CONNECTOR_CRIMP -> WorkbenchTool.CRIMPING
+        MinigameType.SOLDERING -> WorkbenchTool.SOLDER
+        MinigameType.PCB_DIAGNOSTIC, MinigameType.DEVICE_DIAGNOSIS, MinigameType.CABLE_TEST, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING, MinigameType.NETWORK_CONFIG, MinigameType.CUSTOMER_COMPLAINT -> WorkbenchTool.MULTIMETER
+        MinigameType.FIBER_MAINTENANCE -> WorkbenchTool.CLEAVER
+        MinigameType.CLEANING_DUST -> WorkbenchTool.BRUSH
     }
-    var selectedTool by remember(currentType, session.minigameIndex) { mutableIntStateOf(defaultToolIndex) }
+    LaunchedEffect(currentType, session.minigameIndex) {
+        onUpdateRepairWork { it.copy(activeTool = recommendedTool) }
+    }
 
     val cardBg = Color(0xEB141D2E)
     val cardBorder = Color(0xFF2D4163)
@@ -123,7 +132,7 @@ fun RepairMinigameOverlay(
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .widthIn(min = 210.dp, max = 248.dp)
+                .widthIn(min = 216.dp, max = 256.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(cardBg)
                 .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
@@ -132,7 +141,7 @@ fun RepairMinigameOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(NayrexCyanBright)
+                    .background(if (job.isEmergencyOutage) NayrexCrimson else NayrexCyanBright)
             )
             Column(
                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
@@ -144,9 +153,9 @@ fun RepairMinigameOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "TICKET #$ticketNum",
+                        text = if (job.isEmergencyOutage) "DARURAT #$ticketNum" else "TICKET #$ticketNum",
                         style = MaterialTheme.typography.titleMedium,
-                        color = NayrexCyanBright,
+                        color = if (job.isEmergencyOutage) NayrexCrimson else NayrexCyanBright,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Surface(
@@ -154,7 +163,7 @@ fun RepairMinigameOverlay(
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = if (session.isLearnMode || learnModeEnabled) "BELAJAR" else if (session.isOfficeBenchRepair) "MEJA 3D" else "LAPANGAN",
+                            text = if (session.isLearnMode || learnModeEnabled) "BELAJAR" else if (session.isOfficeBenchRepair) "BENGKEL 3D" else job.locationType.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
@@ -164,7 +173,8 @@ fun RepairMinigameOverlay(
                 }
                 HorizontalDivider(color = cardBorder)
                 TicketMiniRow("Pelanggan", job.customerName)
-                TicketMiniRow("Tipe", if (job.type == JobType.SERVICE_REPAIR) "Servis Perangkat" else "Pasang Baru")
+                TicketMiniRow("Kondisi", job.deviceCondition.label)
+                TicketMiniRow("Cuaca", weather.label)
                 TicketMiniRow("Keluhan", job.issueSummary)
 
                 HorizontalDivider(color = cardBorder)
@@ -274,47 +284,60 @@ fun RepairMinigameOverlay(
             }
         }
 
-        // BOTTOM-LEFT: 4 Circular Technician Tools Dock
-        Row(
+        // BOTTOM-LEFT: 6 Interactive Technician Tools Dock synced with 3D Rigged Hands!
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .clip(RoundedCornerShape(16.dp))
                 .background(cardBg)
                 .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             val tools = listOf(
-                Triple("Obeng", Icons.Default.Build, NayrexCyanBright),
-                Triple("Tester", Icons.Default.Speed, NayrexEmerald),
-                Triple("Splicer", Icons.Default.FlashOn, NayrexAmber),
-                Triple("Pinset", Icons.Default.PrecisionManufacturing, NayrexBlue)
+                Triple(WorkbenchTool.OBENG, Icons.Default.Build, NayrexCyanBright),
+                Triple(WorkbenchTool.CRIMPING, Icons.Default.Cable, NayrexBlue),
+                Triple(WorkbenchTool.SOLDER, Icons.Default.Whatshot, NayrexAmber),
+                Triple(WorkbenchTool.MULTIMETER, Icons.Default.Speed, NayrexEmerald),
+                Triple(WorkbenchTool.CLEAVER, Icons.Default.ContentCut, Color(0xFF38BDF8)),
+                Triple(WorkbenchTool.BRUSH, Icons.Default.CleaningServices, Color(0xFFA78BFA))
             )
-            tools.forEachIndexed { idx, (label, icon, accent) ->
-                val isSelected = selectedTool == idx
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { selectedTool = idx }
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
+            tools.chunked(3).forEach { rowTools ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(19.dp))
-                            .background(if (isSelected) accent.copy(alpha = 0.25f) else NayrexNavySurface)
-                            .border(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) accent else cardBorder,
-                                shape = RoundedCornerShape(19.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(icon, contentDescription = label, tint = if (isSelected) accent else NayrexTextSecondary, modifier = Modifier.size(19.dp))
+                    rowTools.forEach { (tool, icon, accent) ->
+                        val isSelected = repairWork.activeTool == tool
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(52.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onPlaySfx(SoundEffect.UI_CLICK)
+                                    onUpdateRepairWork { it.copy(activeTool = tool) }
+                                }
+                                .padding(vertical = 2.dp)
+                                .testTag("tool_${tool.name.lowercase()}")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(if (isSelected) accent.copy(alpha = 0.28f) else NayrexNavySurface)
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) accent else cardBorder,
+                                        shape = RoundedCornerShape(17.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(icon, contentDescription = tool.label, tint = if (isSelected) accent else NayrexTextSecondary, modifier = Modifier.size(17.dp))
+                            }
+                            Text(tool.label.substringBefore("/"), style = MaterialTheme.typography.labelSmall, color = if (isSelected) accent else NayrexTextMuted, maxLines = 1)
+                        }
                     }
-                    Text(label, style = MaterialTheme.typography.labelSmall, color = if (isSelected) accent else NayrexTextMuted)
                 }
             }
         }
@@ -431,12 +454,19 @@ fun RepairMinigameOverlay(
                         when (currentType) {
                             MinigameType.ROUTER_ASSEMBLY -> RouterAssemblyGame(onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.CABLE_CONNECTION -> CableConnectionGame(onUpdate3dVisuals, onCompleteMinigame)
-                            MinigameType.ROUTER_TROUBLESHOOTING -> RouterTroubleshootingGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.ROUTER_TROUBLESHOOTING -> RouterTroubleshootingGame(repairWork, onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.DEVICE_DIAGNOSIS -> DeviceDiagnosisGame(onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.NETWORK_CONFIG -> NetworkConfigGame(job, onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.SIGNAL_CALIBRATION -> SignalCalibrationGame(onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.INTERNET_TESTING -> InternetTestingGame(onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.CUSTOMER_COMPLAINT -> CustomerComplaintGame(job, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CLEANING_DUST -> CleaningDustGame(repairWork, onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.PCB_DIAGNOSTIC -> PcbDiagnosticGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.COMPONENT_REPLACE -> ComponentReplaceGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.SOLDERING -> SolderingGame(repairWork, onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CONNECTOR_CRIMP -> ConnectorCrimpGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CABLE_TEST -> CableTestGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.FIBER_MAINTENANCE -> FiberMaintenanceGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
                         }
                     }
                 }
@@ -654,43 +684,64 @@ private fun CableConnectionGame(
 
 @Composable
 private fun RouterTroubleshootingGame(
+    repairWork: RepairWorkState,
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
     onUpdate3d: (Float, Boolean, Boolean) -> Unit,
     onDone: (Int) -> Unit
 ) {
-    var openCover by remember { mutableStateOf(false) }
+    var screws by remember { mutableIntStateOf(repairWork.screwsRemoved.coerceIn(0, 4)) }
+    var lidOpened by remember { mutableStateOf(repairWork.lidRemoved) }
     var inspected by remember { mutableStateOf(false) }
-    var fixed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(openCover, fixed) {
-        onUpdate3d(if (fixed) 0.96f else 0.45f, openCover, !fixed)
+    LaunchedEffect(screws, lidOpened, inspected) {
+        onUpdateRepairWork { it.copy(screwsRemoved = screws, lidRemoved = lidOpened) }
+        onUpdate3d(if (inspected) 0.85f else 0.45f, lidOpened, !inspected)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Indikator LED LOS menyala MERAH pada router 3D!", color = NayrexCrimson, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = when {
+                screws < 4 -> "Bongkar 3D: Lepas 4 baut casing ($screws/4) memakai Obeng!"
+                !lidOpened -> "Semua baut lepas! Sekarang geser & buka casing atas router."
+                !inspected -> "Casing 3D terbuka! Periksa jalur optik & komponen PCB di dalamnya."
+                else -> "Casing & jalur optik telah diperiksa — pasang ulang atau lanjut!"
+            },
+            color = if (!inspected) NayrexAmber else NayrexEmerald,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
-                onClick = { openCover = true },
-                enabled = !openCover,
+                onClick = {
+                    onPlaySfx(SoundEffect.WORK_REPAIR)
+                    if (screws < 4) screws++
+                },
+                enabled = screws < 4,
                 colors = ButtonDefaults.buttonColors(containerColor = NayrexNavyElevated, contentColor = Color.White),
                 modifier = Modifier.weight(1f)
-            ) { Text("1. Buka Casing 3D") }
-
-            Button(
-                onClick = { inspected = true },
-                enabled = openCover && !inspected,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
-                modifier = Modifier.weight(1f)
-            ) { Text("2. Scan Jalur Optik") }
+            ) { Text("1. Lepas Baut ($screws/4)", style = MaterialTheme.typography.labelSmall) }
 
             Button(
                 onClick = {
-                    fixed = true
-                    onDone(94)
+                    onPlaySfx(SoundEffect.UI_CLICK)
+                    lidOpened = true
                 },
-                enabled = inspected && !fixed,
+                enabled = screws >= 4 && !lidOpened,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("2. Buka Casing 3D", style = MaterialTheme.typography.labelSmall) }
+
+            Button(
+                onClick = {
+                    onPlaySfx(SoundEffect.MINIGAME_SUCCESS)
+                    inspected = true
+                    onUpdateRepairWork { it.copy(reassembled = true) }
+                    onDone(96)
+                },
+                enabled = lidOpened && !inspected,
                 colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
                 modifier = Modifier.weight(1f)
-            ) { Text("3. Ganti Patchcord & Reset") }
+            ) { Text("3. Scan PCB & Tutup", style = MaterialTheme.typography.labelSmall) }
         }
     }
 }
@@ -843,6 +894,386 @@ private fun InternetTestingGame(
                     Text("Selesaikan & Tagih Pelanggan")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CleaningDustGame(
+    repairWork: RepairWorkState,
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    val zones = listOf("Ventilasi Atas", "Heatsink SoC", "Port Fiber", "Mainboard PCB")
+    var cleaned by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.BRUSH, lidRemoved = true, dustCleaned = false) }
+        onUpdate3d(0.55f, true, false)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Bersihkan debu membandel pakai Kuas 3D (${cleaned.size}/4 titik bersih):",
+            color = NayrexTextPrimary,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            zones.forEach { spot ->
+                val isClean = spot in cleaned
+                Button(
+                    onClick = {
+                        onPlaySfx(SoundEffect.BRUSH_CLEAN)
+                        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.BRUSH) }
+                        val next = cleaned + spot
+                        cleaned = next
+                        if (next.size >= zones.size) {
+                            onUpdateRepairWork { it.copy(dustCleaned = true) }
+                            onDone(96)
+                        }
+                    },
+                    enabled = !isClean,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isClean) NayrexEmerald else NayrexNavyElevated,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text(if (isClean) "Bersih" else spot, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PcbDiagnosticGame(
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    val testPoints = listOf(
+        "VCC 3.3V Rail" to "3.31V (Normal)",
+        "Kapasitor C12" to "0.02 Ohm (SHORT!)",
+        "Chipset RF SoC" to "1.80V (Normal)"
+    )
+    var checked by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.MULTIMETER, lidRemoved = true) }
+        onUpdate3d(0.50f, true, true)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Ukur titik PCB memakai Probe Multimeter & tentukan part rusak:", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            testPoints.forEach { (point, reading) ->
+                val done = point in checked
+                OutlinedButton(
+                    onClick = {
+                        onPlaySfx(SoundEffect.ROUTER_BEEP)
+                        checked = checked + point
+                        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.MULTIMETER, pcbInspected = true) }
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (done) NayrexCyanBright.copy(alpha = 0.2f) else NayrexNavySurface
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (done) "$point: $reading" else "Ukur $point", style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary)
+                }
+            }
+        }
+        Button(
+            onClick = {
+                onPlaySfx(SoundEffect.MINIGAME_SUCCESS)
+                onDone(98)
+            },
+            enabled = "Kapasitor C12" in checked,
+            colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+            modifier = Modifier.align(Alignment.End)
+        ) { Text("Tandai Kapasitor C12 Short & Lanjut") }
+    }
+}
+
+@Composable
+private fun ComponentReplaceGame(
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var removedOld by remember { mutableStateOf(false) }
+    var pickedNew by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.OBENG, lidRemoved = true, componentReplaced = false) }
+        onUpdate3d(0.58f, true, true)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Ganti Kapasitor 470uF yang terbakar di PCB Router 3D:", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    onPlaySfx(SoundEffect.WORK_REPAIR)
+                    removedOld = true
+                },
+                enabled = !removedOld,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexCrimson, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("1. Lepas Part Terbakar", style = MaterialTheme.typography.labelSmall) }
+
+            Button(
+                onClick = {
+                    onPlaySfx(SoundEffect.UI_CLICK)
+                    pickedNew = true
+                },
+                enabled = removedOld && !pickedNew,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("2. Ambil Kapasitor Baru", style = MaterialTheme.typography.labelSmall) }
+
+            Button(
+                onClick = {
+                    onPlaySfx(SoundEffect.MINIGAME_SUCCESS)
+                    onUpdateRepairWork { it.copy(componentReplaced = true) }
+                    onUpdate3d(0.84f, true, false)
+                    onDone(96)
+                },
+                enabled = pickedNew,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("3. Pasang Polaritas (-/+)", style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+@Composable
+private fun SolderingGame(
+    repairWork: RepairWorkState,
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var tempC by remember { mutableIntStateOf(300) }
+    var solderedPads by remember { mutableStateOf(setOf<String>()) }
+    val pads = listOf("Kaki (+)", "Kaki (-)", "Ground Pad")
+    val tempReady = tempC in 335..365
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.SOLDER, lidRemoved = true, soldered = false) }
+        onUpdate3d(0.75f, true, false)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Atur Suhu Solder (Target 340–360°C) & Solder 3 Pin:", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+            Text(
+                "$tempC°C",
+                color = if (tempReady) NayrexEmerald else NayrexAmber,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Slider(
+            value = tempC.toFloat(),
+            onValueChange = {
+                tempC = it.toInt()
+                onUpdateRepairWork { rw -> rw.copy(solderTempC = tempC) }
+            },
+            valueRange = 260f..400f
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            pads.forEach { pad ->
+                val done = pad in solderedPads
+                Button(
+                    onClick = {
+                        onPlaySfx(SoundEffect.SOLDER_SPARK)
+                        val next = solderedPads + pad
+                        solderedPads = next
+                        if (next.size >= pads.size) {
+                            onUpdateRepairWork { it.copy(soldered = true) }
+                            onUpdate3d(0.95f, false, false)
+                            onDone(if (tempReady) 98 else 82)
+                        }
+                    },
+                    enabled = tempReady && !done,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (done) NayrexEmerald else NayrexAmber,
+                        contentColor = if (done) Color.White else NayrexOnAccent
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (done) "OK" else "Solder $pad", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectorCrimpGame(
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var step by remember { mutableIntStateOf(0) }
+    val stages = listOf(
+        "1. Kupas Jaket Kabel Biru Cat6",
+        "2. Susun T568B (Putih-Oranye .. Cokelat)",
+        "3. Masukkan Plug RJ45 & Kunci Tang Crimp"
+    )
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.CRIMPING, cableCrimped = false) }
+        onUpdate3d(0.65f, false, true)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Zoom 3D Kabel Ethernet: Ikuti urutan terminasi T568B (${step}/3):", color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            stages.forEachIndexed { idx, label ->
+                val done = idx < step
+                Button(
+                    onClick = {
+                        if (idx == step) {
+                            if (idx == 2) {
+                                onPlaySfx(SoundEffect.CRIMP_SNAP)
+                                onUpdateRepairWork { it.copy(cableCrimped = true) }
+                                onUpdate3d(0.96f, false, false)
+                                step = 3
+                                onDone(97)
+                            } else {
+                                onPlaySfx(SoundEffect.WORK_REPAIR)
+                                step++
+                            }
+                        }
+                    },
+                    enabled = idx == step,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (done) NayrexEmerald else NayrexBlue,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) {
+                    Text(if (done) "Selesai" else label, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CableTestGame(
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var sweptPins by remember { mutableIntStateOf(0) }
+    var testing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.MULTIMETER, cableTested = false) }
+        onUpdate3d(0.75f, false, true)
+    }
+
+    LaunchedEffect(testing) {
+        if (testing) {
+            for (pin in 1..8) {
+                delay(120L)
+                sweptPins = pin
+                onPlaySfx(SoundEffect.ROUTER_BEEP)
+            }
+            onUpdateRepairWork { it.copy(cableTested = true) }
+            onUpdate3d(0.98f, false, false)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("LAN Cable Tester 1–8 LED (${sweptPins}/8 Pin Terhubung):", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            for (pin in 1..8) {
+                val lit = pin <= sweptPins
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (lit) NayrexEmerald else NayrexNavySurface)
+                        .border(1.dp, if (lit) Color.White else NayrexPanelBorder, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("$pin", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+            if (sweptPins < 8) {
+                Button(
+                    onClick = { testing = true },
+                    enabled = !testing,
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White)
+                ) { Text(if (testing) "Memindai Pin..." else "Uji Urutan Pin 1-8") }
+            } else {
+                Button(
+                    onClick = { onDone(98) },
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White)
+                ) { Text("Kabel & Power Lulus Uji") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FiberMaintenanceGame(
+    onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
+    onUpdate3d: (Float, Boolean, Boolean) -> Unit,
+    onDone: (Int) -> Unit
+) {
+    var cleaved by remember { mutableStateOf(false) }
+    var measured by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.CLEAVER, fiberCleaned = false) }
+        onUpdate3d(0.45f, false, true)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            if (measured) "Optical Power Meter: -18.2 dBm (OPTIMAL!)" else "Perawatan Core Fiber Optik & Uji OPM:",
+            color = if (measured) NayrexEmerald else NayrexTextPrimary,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    onPlaySfx(SoundEffect.CRIMP_SNAP)
+                    cleaved = true
+                },
+                enabled = !cleaved,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("1. Potong Core (Cleaver)", style = MaterialTheme.typography.labelSmall) }
+
+            Button(
+                onClick = {
+                    onPlaySfx(SoundEffect.MINIGAME_SUCCESS)
+                    measured = true
+                    onUpdateRepairWork { it.copy(fiberCleaned = true) }
+                    onUpdate3d(0.96f, false, false)
+                    onDone(98)
+                },
+                enabled = cleaved && !measured,
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                modifier = Modifier.weight(1f)
+            ) { Text("2. Cek Redaman OPM (-18.2 dBm)", style = MaterialTheme.typography.labelSmall) }
         }
     }
 }

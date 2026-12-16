@@ -32,7 +32,13 @@ enum class SoundEffect {
     MINIGAME_SUCCESS,
     MINIGAME_ERROR,
     ROUTER_BEEP,
-    WORK_REPAIR
+    WORK_REPAIR,
+    DOOR_CHIME,
+    THUNDER,
+    PRINTER_RECEIPT,
+    SOLDER_SPARK,
+    CRIMP_SNAP,
+    BRUSH_CLEAN
 }
 
 class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
@@ -57,6 +63,9 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
 
     @Volatile
     private var musicPaused: Boolean = false
+
+    @Volatile
+    private var rainAmbienceIntensity: Float = 0f
 
     @Volatile
     private var isVoiceSpeaking: Boolean = false
@@ -143,6 +152,10 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
 
     fun setMusicPaused(paused: Boolean) {
         musicPaused = paused
+    }
+
+    fun setWeatherAmbience(rainIntensity: Float) {
+        rainAmbienceIntensity = rainIntensity.coerceIn(0f, 1f)
     }
 
     /**
@@ -357,42 +370,43 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                     continue
                 }
 
-                for (i in 0 until chunkSamples) {
-                    smoothedGain += (targetGain - smoothedGain) * 0.0025f
-                    val t = sampleCursor.toDouble() / sampleRate.toDouble()
-                    val cyclePos = (t / (barDurationSec * chords.size))
-                    val barFloat = (cyclePos - kotlin.math.floor(cyclePos)) * chords.size
-                    val barIdx = barFloat.toInt().coerceIn(0, chords.lastIndex)
-                    val barLocalSec = (barFloat - barIdx) * barDurationSec
+                    val targetRain = if (musicPaused) 0f else rainAmbienceIntensity * sfxVolume.coerceIn(0f, 1f) * 0.14f
+                    var rainLP = 0.0
+                    for (i in 0 until chunkSamples) {
+                        smoothedGain += (targetGain - smoothedGain) * 0.0025f
+                        val t = sampleCursor.toDouble() / sampleRate.toDouble()
+                        val cyclePos = (t / (barDurationSec * chords.size))
+                        val barFloat = (cyclePos - kotlin.math.floor(cyclePos)) * chords.size
+                        val barIdx = barFloat.toInt().coerceIn(0, chords.lastIndex)
+                        val barLocalSec = (barFloat - barIdx) * barDurationSec
 
-                    // Soft envelope within each bar for warm Rhodes pad swell
-                    val attack = (barLocalSec / 0.28).coerceIn(0.0, 1.0)
-                    val release = ((barDurationSec - barLocalSec) / 0.35).coerceIn(0.0, 1.0)
-                    val padEnv = attack * release * (0.65 + 0.35 * exp(-0.45 * barLocalSec))
+                        val attack = (barLocalSec / 0.28).coerceIn(0.0, 1.0)
+                        val release = ((barDurationSec - barLocalSec) / 0.35).coerceIn(0.0, 1.0)
+                        val padEnv = attack * release * (0.65 + 0.35 * exp(-0.45 * barLocalSec))
 
-                    val chord = chords[barIdx]
-                    var sample = 0.0
-                    // Warm low bass root + electric-piano pad voices
-                    sample += sin(2.0 * PI * chord[0] * t) * 0.32 * padEnv
-                    for (v in 1 until chord.size) {
-                        val f = chord[v]
-                        val harmonic = sin(2.0 * PI * f * t) + 0.16 * sin(2.0 * PI * f * 2.0 * t) * exp(-1.2 * barLocalSec)
-                        sample += harmonic * 0.12 * padEnv
+                        val chord = chords[barIdx]
+                        var sample = 0.0
+                        sample += sin(2.0 * PI * chord[0] * t) * 0.32 * padEnv
+                        for (v in 1 until chord.size) {
+                            val f = chord[v]
+                            val harmonic = sin(2.0 * PI * f * t) + 0.16 * sin(2.0 * PI * f * 2.0 * t) * exp(-1.2 * barLocalSec)
+                            sample += harmonic * 0.12 * padEnv
+                        }
+
+                        val stepIdx = ((t / stepDurationSec).toLong() % melodyNotes.size).toInt()
+                        val stepLocalSec = t - kotlin.math.floor(t / stepDurationSec) * stepDurationSec
+                        val melFreq = melodyNotes[stepIdx]
+                        if (melFreq > 0.0 && stepLocalSec < stepDurationSec * 1.4) {
+                            val pluckEnv = (stepLocalSec / 0.015).coerceIn(0.0, 1.0) * exp(-4.8 * stepLocalSec)
+                            sample += (sin(2.0 * PI * melFreq * t) + 0.12 * sin(2.0 * PI * melFreq * 3.0 * t) * exp(-12.0 * stepLocalSec)) * 0.16 * pluckEnv
+                        }
+
+                        val noise = (Random.nextDouble() * 2.0 - 1.0)
+                        rainLP = rainLP * 0.86 + noise * 0.14
+                        val mixed = (sample * smoothedGain + rainLP * targetRain).coerceIn(-0.85, 0.85)
+                        pcm[i] = (mixed * Short.MAX_VALUE).toInt().toShort()
+                        sampleCursor++
                     }
-
-                    // Gentle bell/marimba pluck on active melody steps
-                    val stepIdx = ((t / stepDurationSec).toLong() % melodyNotes.size).toInt()
-                    val stepLocalSec = t - kotlin.math.floor(t / stepDurationSec) * stepDurationSec
-                    val melFreq = melodyNotes[stepIdx]
-                    if (melFreq > 0.0 && stepLocalSec < stepDurationSec * 1.4) {
-                        val pluckEnv = (stepLocalSec / 0.015).coerceIn(0.0, 1.0) * exp(-4.8 * stepLocalSec)
-                        sample += (sin(2.0 * PI * melFreq * t) + 0.12 * sin(2.0 * PI * melFreq * 3.0 * t) * exp(-12.0 * stepLocalSec)) * 0.16 * pluckEnv
-                    }
-
-                    val mixed = (sample * smoothedGain).coerceIn(-0.85, 0.85)
-                    pcm[i] = (mixed * Short.MAX_VALUE).toInt().toShort()
-                    sampleCursor++
-                }
 
                 try {
                     track.write(pcm, 0, pcm.size)
@@ -447,10 +461,70 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                     playTone(698.46, 120, vol * 0.45f)
                     playTone(880.0, 140, vol * 0.45f)
                 }
+                SoundEffect.DOOR_CHIME -> {
+                    playTone(1318.5, 95, vol * 0.45f)
+                    playTone(987.77, 160, vol * 0.40f)
+                }
+                SoundEffect.THUNDER -> {
+                    playNoiseBurst(540, vol * 0.55f, lowPass = 0.94)
+                }
+                SoundEffect.PRINTER_RECEIPT -> {
+                    playNoiseBurst(210, vol * 0.28f, lowPass = 0.60)
+                    playTone(1480.0, 45, vol * 0.25f)
+                }
+                SoundEffect.SOLDER_SPARK -> {
+                    playNoiseBurst(95, vol * 0.34f, lowPass = 0.45)
+                }
+                SoundEffect.CRIMP_SNAP -> {
+                    playTone(920.0, 35, vol * 0.45f)
+                    playTone(1380.0, 45, vol * 0.38f)
+                }
+                SoundEffect.BRUSH_CLEAN -> {
+                    playNoiseBurst(120, vol * 0.24f, lowPass = 0.55)
+                }
                 }
             } finally {
                 activeSfxCount.decrementAndGet()
             }
+        }
+    }
+
+    private fun playNoiseBurst(durationMs: Int, gain: Float, lowPass: Double = 0.7) {
+        if (released) return
+        val sampleRate = 22050
+        val count = (sampleRate * durationMs / 1000).coerceAtLeast(1)
+        val samples = ShortArray(count)
+        var lp = 0.0
+        for (i in 0 until count) {
+            val env = exp(-3.4 * i / count)
+            val white = Random.nextDouble() * 2.0 - 1.0
+            lp = lp * lowPass + white * (1.0 - lowPass)
+            val wave = lp * env * gain
+            samples[i] = (wave.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        try {
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(samples.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(samples, 0, samples.size)
+            track.play()
+            Thread.sleep(abs(durationMs.toLong()) + 30L)
+            track.release()
+        } catch (_: Exception) {
         }
     }
 

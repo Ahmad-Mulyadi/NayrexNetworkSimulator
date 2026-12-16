@@ -81,9 +81,10 @@ class UpgradePreviewRenderer : GLSurfaceView.Renderer {
 
         Matrix.setLookAtM(viewMatrix, 0, camX, camY, camZ, 0f, 0.65f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(shader.vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+        shader.setEnvironmentState(camX, camY, camZ, wetness = 0f, lightning = 0f)
 
         // Turntable studio pedestal
-        shader.drawMesh(MeshLibrary.unitCylinder, 0f, -0.06f, 0f, 2.8f, 0.12f, 2.8f, 0f, 0.18f, 0.23f, 0.32f, tex = TexId.BRUSHED_METAL)
+        shader.drawMesh(MeshLibrary.unitCylinder, 0f, -0.06f, 0f, 2.8f, 0.12f, 2.8f, 0f, 0.18f, 0.23f, 0.32f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
         shader.drawMesh(MeshLibrary.unitCylinder, 0f, 0.01f, 0f, 2.55f, 0.02f, 2.55f, 0f, 0.08f, 0.72f, 0.96f, 0.8f, 0.28f)
 
         if (item == null) {
@@ -104,7 +105,7 @@ class UpgradePreviewRenderer : GLSurfaceView.Renderer {
             PreviewKind.OFFICE_LEVEL -> {
                 val lv = item.officeLevel ?: OfficeLevel.LEVEL_2
                 val pulse = 0.08f * sin(animTime * 2f)
-                Model3dDrawer.drawOfficeRoom3D(shader, lv, wallAccentIndex = 0, includeSidewalk = false)
+                Model3dDrawer.drawOfficeRoom3D(shader, lv, wallAccentIndex = 0, includeSidewalk = false, animTime = animTime)
                 Model3dDrawer.drawFurniture3D(shader, FurnitureType.PC_DESK, -1.7f, -1.6f + pulse * 0.2f, 0f, animTime, pcTier = 2)
                 Model3dDrawer.drawFurniture3D(shader, FurnitureType.REPAIR_BENCH, 1.8f, -1.5f, 0f, animTime)
                 Model3dDrawer.drawFurniture3D(shader, FurnitureType.CASHIER_COUNTER, -1.8f, 0.9f, 90f, animTime)

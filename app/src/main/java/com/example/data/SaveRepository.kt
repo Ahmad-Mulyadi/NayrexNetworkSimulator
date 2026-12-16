@@ -364,7 +364,7 @@ class SaveRepository(
             prefs[PrefKeys.VOICE_VOL] = newSettings.voiceVolume.coerceIn(0f, 1f)
             prefs[PrefKeys.SFX_VOL] = newSettings.sfxVolume.coerceIn(0f, 1f)
             prefs[PrefKeys.MUSIC_VOL] = newSettings.musicVolume.coerceIn(0f, 1f)
-            prefs[PrefKeys.GRAPHICS] = newSettings.graphicsQuality.coerceIn(0, 2)
+            prefs[PrefKeys.GRAPHICS] = newSettings.graphicsQuality.coerceIn(0, 3)
             prefs[PrefKeys.TARGET_FPS] = if (newSettings.targetFps <= 30) 30 else 60
             prefs[PrefKeys.HAPTICS] = newSettings.hapticsEnabled
             prefs[PrefKeys.HINTS] = newSettings.showTutorialHints

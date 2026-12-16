@@ -943,18 +943,18 @@ fun SettingsDialog(
         ) {
             // Column 1: Audio Sliders
             Surface(
-                color = NayrexCreamCard,
+                color = NayrexNavySurface,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).border(1.dp, NayrexCreamBorder, RoundedCornerShape(10.dp))
+                modifier = Modifier.weight(1f).border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Volume Musik Latar (${(musicVol * 100).toInt()}%)", color = NayrexInkDark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text("Volume Musik Latar (${(musicVol * 100).toInt()}%)", color = NayrexTextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Slider(value = musicVol, onValueChange = { musicVol = it })
 
-                    Text("Volume Voice Acting (${(voiceVol * 100).toInt()}%)", color = NayrexInkDark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text("Volume Voice Acting (${(voiceVol * 100).toInt()}%)", color = NayrexTextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Slider(value = voiceVol, onValueChange = { voiceVol = it })
 
-                    Text("Volume Efek Suara (${(sfxVol * 100).toInt()}%)", color = NayrexInkDark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text("Volume Efek Suara (${(sfxVol * 100).toInt()}%)", color = NayrexTextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Slider(value = sfxVol, onValueChange = { sfxVol = it })
 
                     if (isGuestLocalMode) {
@@ -969,21 +969,21 @@ fun SettingsDialog(
 
             // Column 2: Graphics, FPS, Language, Toggles
             Surface(
-                color = NayrexCreamCard,
+                color = NayrexNavySurface,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).border(1.dp, NayrexCreamBorder, RoundedCornerShape(10.dp))
+                modifier = Modifier.weight(1f).border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Kualitas Grafis 3D", color = NayrexInkDark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text("Kualitas Grafis 3D", color = NayrexTextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Rendah", "Sedang", "Tinggi").forEachIndexed { idx, label ->
+                        listOf("Low", "Med", "High", "Ultra").forEachIndexed { idx, label ->
                             Button(
                                 onClick = { graphics = idx },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (graphics == idx) NayrexCyanBright else NayrexNavyElevated,
                                     contentColor = if (graphics == idx) NayrexOnAccent else NayrexTextSecondary
                                 ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) { Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
                         }
                     }

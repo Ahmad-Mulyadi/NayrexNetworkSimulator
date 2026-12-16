@@ -136,6 +136,84 @@ enum class JobType(val label: String) {
     UPGRADE("Upgrade Paket")
 }
 
+enum class DeviceCondition(val label: String, val repairNote: String) {
+    NORMAL("Normal", "Perangkat siap dikonfigurasi & diuji."),
+    DIRTY("Kotor Berdebu", "Banyak debu menumpuk di ventilasi dan mainboard."),
+    LOOSE_CABLE("Kabel Longgar", "Konektor fiber/LAN kendor dan redaman tinggi."),
+    DAMAGED_CASING("Casing Rusak", "Casing retak & baut pengunci kendor."),
+    BROKEN_CONNECTOR("Konektor Rusak", "Pin RJ45 atau ujung SC-APC perlu dicrimp ulang."),
+    FAULTY_COMPONENT("Komponen Rusak", "Kapasitor/IC PCB terbakar atau solderan retak."),
+    REPAIRED("Sudah Diperbaiki", "Perangkat bersih, rapi, dan lulus uji kualitas.")
+}
+
+enum class FieldLocationType(val label: String, val wallTintRgb: Triple<Float, Float, Float>, val roofTintRgb: Triple<Float, Float, Float>) {
+    SIMPLE_HOUSE("Rumah Sederhana", Triple(0.88f, 0.85f, 0.78f), Triple(0.68f, 0.28f, 0.22f)),
+    MODERN_HOUSE("Rumah Modern", Triple(0.92f, 0.94f, 0.96f), Triple(0.24f, 0.30f, 0.38f)),
+    WARUNG_SHOP("Warung / Toko", Triple(0.86f, 0.78f, 0.56f), Triple(0.18f, 0.52f, 0.36f)),
+    CAFE_MINIMARKET("Kafe / Minimarket", Triple(0.26f, 0.34f, 0.48f), Triple(0.14f, 0.54f, 0.88f)),
+    SMALL_OFFICE("Kantor Usaha", Triple(0.76f, 0.80f, 0.86f), Triple(0.18f, 0.32f, 0.58f))
+}
+
+enum class NpcState {
+    ARRIVING,
+    ENTERING,
+    WAITING,
+    INTERACTING,
+    TRANSACTION,
+    LEAVING
+}
+
+enum class CameraFocusMode {
+    DEFAULT,
+    DOOR,
+    CASHIER,
+    WORKBENCH
+}
+
+enum class WorkbenchTool(val label: String) {
+    OBENG("Obeng"),
+    CRIMPING("Crimping"),
+    SOLDER("Solder"),
+    MULTIMETER("Multimeter"),
+    CLEAVER("Fiber Cleaver"),
+    BRUSH("Kuas/Pembersih")
+}
+
+@Keep
+data class NpcCustomerAgent(
+    val id: String = "",
+    val name: String = "Pelanggan",
+    val isFemale: Boolean = false,
+    val shirtIndex: Int = 0,
+    val hairIndex: Int = 0,
+    val state: NpcState = NpcState.ARRIVING,
+    val x: Float = -5.6f,
+    val z: Float = 0.2f,
+    val yaw: Float = 90f,
+    val walkPhase: Float = 0f,
+    val carryingRouter: Boolean = true,
+    val paymentMethod: PaymentMethod = PaymentMethod.QRIS,
+    val amountDue: Long = 250_000L,
+    val intentRepair: Boolean = false,
+    val waitTicks: Int = 0
+)
+
+@Keep
+data class RepairWorkState(
+    val activeTool: WorkbenchTool = WorkbenchTool.OBENG,
+    val screwsRemoved: Int = 0,
+    val lidRemoved: Boolean = false,
+    val dustCleaned: Boolean = false,
+    val pcbInspected: Boolean = false,
+    val componentReplaced: Boolean = false,
+    val soldered: Boolean = false,
+    val cableCrimped: Boolean = false,
+    val cableTested: Boolean = false,
+    val fiberCleaned: Boolean = false,
+    val reassembled: Boolean = false,
+    val solderTempC: Int = 340
+)
+
 enum class MinigameType(
     val title: String,
     val subtitle: String,
@@ -163,14 +241,14 @@ enum class MinigameType(
         "Kabel Fiber Hijau selalu masuk ke Port PON Optik."
     ),
     ROUTER_TROUBLESHOOTING(
-        "Troubleshooting & Repair",
-        "Buka casing 3D, periksa LED fault, & ganti komponen",
+        "Pembongkaran & Repair 3D",
+        "Lepas baut casing, buka tutup 3D, inspeksi & rakit kembali",
         listOf(
-            "1. Buka Casing 3D terlebih dahulu untuk memeriksa bagian dalam perangkat.",
-            "2. Jalankan Scan Jalur Optik untuk mendeteksi komponen penyebab LED LOS merah.",
-            "3. Ganti Patchcord & Reset perangkat hingga indikator hijau kembali normal."
+            "1. Lepas sekrup casing dengan obeng dan pisahkan penutup atas ke samping.",
+            "2. Periksa jalur optik & komponen PCB sebelum mereset perangkat.",
+            "3. Pasang kembali penutup casing hingga indikator hijau menyala stabil."
         ),
-        "Jangan lupa tutup kembali atau cek LED sinyal hijau sebelum selesai."
+        "Casing wajib ditutup rapi sebelum diserahkan ke pelanggan."
     ),
     DEVICE_DIAGNOSIS(
         "Router Diagnostic",
@@ -203,8 +281,8 @@ enum class MinigameType(
         "Zona hijau kalibrasi memberi bonus tip kepuasan dari pelanggan."
     ),
     INTERNET_TESTING(
-        "Internet Test",
-        "Jalankan speedtest & validasi SLA kecepatan",
+        "Internet Test & SLA",
+        "Jalankan speedtest & validasi SLA kecepatan akhir",
         listOf(
             "1. Tekan tombol Mulai SpeedTest untuk menguji kecepatan Download, Upload & Ping.",
             "2. Tunggu pengujian selesai hingga angka SLA stabil.",
@@ -221,6 +299,76 @@ enum class MinigameType(
             "3. Solusi profesional meningkatkan Reputasi & Kepuasan pelanggan."
         ),
         "Pelanggan yang puas sering memberi tip tambahan dan ulasan bintang 5."
+    ),
+    CLEANING_DUST(
+        "Pembersihan Debu & Kotoran",
+        "Bersihkan bercak debu di mainboard & ventilasi pendingin",
+        listOf(
+            "1. Pilih kuas pembersih lalu ketuk setiap bercak debu di perangkat 3D.",
+            "2. Pastikan ventilasi chipset dan heatsink bebas debu agar suhu stabil.",
+            "3. Selesaikan seluruh titik pembersihan sebelum melanjutkan ke PCB."
+        ),
+        "Debu tebal sering memicu overheat dan throttling WiFi."
+    ),
+    PCB_DIAGNOSTIC(
+        "Diagnostik PCB Internal",
+        "Cek jalur solder, kapasitor & IC dengan multimeter digital",
+        listOf(
+            "1. Gunakan Multimeter untuk memeriksa tegangan VCC, Kapasitor C12 & IC WiFi.",
+            "2. Perhatikan komponen yang menggelembung atau jalur yang putus.",
+            "3. Tandai komponen bermasalah agar bisa langsung disolder ulang."
+        ),
+        "Kapasitor bocor biasanya menunjukkan nilai resistansi 0 Ohm (short)."
+    ),
+    COMPONENT_REPLACE(
+        "Penggantian Komponen",
+        "Lepas komponen rusak dari slot PCB & pasang part baru",
+        listOf(
+            "1. Lepas kapasitor / IC regulasi yang rusak dari papan PCB 3D.",
+            "2. Ambil komponen pengganti dari Laci Part dan pasang sesuai polaritas.",
+            "3. Pastikan kaki komponen masuk tepat di lubang jalur PCB."
+        ),
+        "Perhatikan garis putih negatif (-) pada kapasitor elektrolit!"
+    ),
+    SOLDERING(
+        "Penyolderan Presisi",
+        "Solder kaki komponen baru ke jalur PCB tanpa short-circuit",
+        listOf(
+            "1. Panaskan ujung solder ke suhu kerja ideal (340-360°C).",
+            "2. Ketuk tiap titik solder PCB hingga timah mengilap sempurna.",
+            "3. Hindari menahan terlalu lama agar jalur tembaga tidak terkelupas."
+        ),
+        "Timah solder yang baik berbentuk kerucut mengilap dan rapi."
+    ),
+    CONNECTOR_CRIMP(
+        "Perakitan Kabel & RJ45 / SC",
+        "Susun urutan warna kabel T568B, masukkan ke konektor & crimp",
+        listOf(
+            "1. Periksa tampilan zoom kabel 3D: jaket luar, twisted pair & urat tembaga.",
+            "2. Susun urutan standar T568B atau kupas core fiber sebelum masuk konektor.",
+            "3. Gunakan Tang Crimping 3D untuk mengunci pin dengan rapat."
+        ),
+        "Urutan T568B: Putih-Oranye, Oranye, Putih-Hijau, Biru, Putih-Biru, Hijau, Putih-Cokelat, Cokelat."
+    ),
+    CABLE_TEST(
+        "Pengujian Kabel LAN & Power",
+        "Uji urutan pin 1-8 pada LAN Tester dan tegangan adaptor",
+        listOf(
+            "1. Nyalakan LAN Cable Tester dan periksa lampu indikator pin 1 hingga 8.",
+            "2. Pastikan semua pin menyala berurutan tanpa ada lampu yang terlewat.",
+            "3. Konfirmasi kabel lulus uji sebelum dipasang ke router."
+        ),
+        "Lampu yang melompat menandakan kabel cross atau crimping kurang dalam."
+    ),
+    FIBER_MAINTENANCE(
+        "Maintenance Fiber Optik",
+        "Potong core dengan Fiber Cleaver & ukur redaman di OPM",
+        listOf(
+            "1. Bersihkan ujung core biru fiber dan potong rata memakai Fiber Cleaver.",
+            "2. Masukkan ke port Optical Power Meter (OPM) untuk membaca redaman dBm.",
+            "3. Target redaman sehat untuk pelanggan rumahan adalah -15 s.d -22 dBm."
+        ),
+        "Semakin kecil selisih redaman dari -16 dBm, semakin stabil internet pelanggan."
     )
 }
 
@@ -251,7 +399,10 @@ data class JobOrder(
     val deadlineDay: Int = 3,
     val progress: Float = 0f,
     val customInstallFee: Long = 250_000L,
-    val customMonthlyFee: Long = 185_000L
+    val customMonthlyFee: Long = 185_000L,
+    val deviceCondition: DeviceCondition = DeviceCondition.NORMAL,
+    val locationType: FieldLocationType = FieldLocationType.SIMPLE_HOUSE,
+    val isEmergencyOutage: Boolean = false
 )
 
 enum class EmployeeRole(val title: String, val baseWeeklySalary: Long) {
@@ -405,10 +556,17 @@ enum class AiTier(
     ENTERPRISE("Enterprise AI", 320_000L, 18_000_000L, "Otomasi penuh laporan keuangan, prediktif pasar & optimasi jaringan.")
 }
 
-enum class WeatherType(val label: String) {
-    SUNNY("Cerah"),
-    CLOUDY("Berawan"),
-    RAINY("Hujan Deras")
+enum class WeatherType(
+    val label: String,
+    val movementMultiplier: Float,
+    val efficiencyMultiplier: Float,
+    val rainIntensity: Float,
+    val outageChancePerTick: Float
+) {
+    SUNNY("Cerah", 1.0f, 1.0f, 0f, 0.002f),
+    CLOUDY("Mendung", 0.96f, 0.95f, 0f, 0.006f),
+    RAINY("Hujan Deras", 0.78f, 0.80f, 0.65f, 0.022f),
+    STORM("Badai Petir", 0.62f, 0.65f, 1.0f, 0.055f)
 }
 
 enum class VehicleType(val displayName: String, val cost: Long, val travelSpeedBoost: Float) {
@@ -654,6 +812,7 @@ data class GameState(
     val unlockedZones: List<ServiceZone> = listOf(ServiceZone.PERKAMPUNGAN),
     val ownedVehicle: VehicleType = VehicleType.FOOT,
     val weather: WeatherType = WeatherType.SUNNY,
+    val activeOutageZone: ServiceZone? = null,
     val aiTier: AiTier = AiTier.NONE,
     val inventory: InventoryState = InventoryState(),
     val pendingShipments: List<StockShipment> = emptyList(),
@@ -767,6 +926,7 @@ fun defaultInitialJobs(): List<JobOrder> = listOf(
         issueSummary = "Pasang WiFi baru paket Nayrex Home 20M di ruang tamu.",
         minigameSequence = listOf(
             MinigameType.ROUTER_ASSEMBLY,
+            MinigameType.CONNECTOR_CRIMP,
             MinigameType.CABLE_CONNECTION,
             MinigameType.NETWORK_CONFIG,
             MinigameType.INTERNET_TESTING
@@ -778,7 +938,9 @@ fun defaultInitialJobs(): List<JobOrder> = listOf(
         difficulty = 1,
         deadlineDay = 2,
         customInstallFee = 250_000L,
-        customMonthlyFee = 185_000L
+        customMonthlyFee = 185_000L,
+        deviceCondition = DeviceCondition.NORMAL,
+        locationType = FieldLocationType.SIMPLE_HOUSE
     ),
     JobOrder(
         id = "job_2",
@@ -788,19 +950,25 @@ fun defaultInitialJobs(): List<JobOrder> = listOf(
         houseIndex = 1,
         type = JobType.SERVICE_REPAIR,
         packageId = "pkg_family",
-        issueSummary = "Sinyal WiFi lemah & koneksi sering putus saat ramai.",
+        issueSummary = "Router kotor berdebu, kapasitor drop & kabel fiber putus terkena hujan.",
         minigameSequence = listOf(
             MinigameType.CUSTOMER_COMPLAINT,
             MinigameType.ROUTER_TROUBLESHOOTING,
-            MinigameType.SIGNAL_CALIBRATION,
+            MinigameType.CLEANING_DUST,
+            MinigameType.PCB_DIAGNOSTIC,
+            MinigameType.COMPONENT_REPLACE,
+            MinigameType.SOLDERING,
+            MinigameType.FIBER_MAINTENANCE,
             MinigameType.INTERNET_TESTING
         ),
         requiredRouters = 0,
-        requiredCables = 0,
+        requiredCables = 1,
         requiredConnectors = 1,
-        rewardFee = 240_000L,
+        rewardFee = 295_000L,
         difficulty = 1,
-        deadlineDay = 2
+        deadlineDay = 2,
+        deviceCondition = DeviceCondition.FAULTY_COMPONENT,
+        locationType = FieldLocationType.WARUNG_SHOP
     )
 )
 

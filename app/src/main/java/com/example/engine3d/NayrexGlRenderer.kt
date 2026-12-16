@@ -22,13 +22,21 @@ data class RenderSceneSnapshot(
     val customersCount: Int = 2,
     val minuteOfDay: Int = 8 * 60,
     val weather: WeatherType = WeatherType.SUNNY,
+    val activeOutageZone: ServiceZone? = null,
     val vehicle: VehicleType = VehicleType.FOOT,
     val fieldTargetHouseIndex: Int = 0,
     val fieldZone: ServiceZone = ServiceZone.PERKAMPUNGAN,
+    val fieldLocationType: FieldLocationType = FieldLocationType.SIMPLE_HOUSE,
+    val deviceCondition: DeviceCondition = DeviceCondition.NORMAL,
     val activeMinigame: MinigameType? = null,
     val repairSignalQuality: Float = 0.5f,
     val repairCoverOpen: Boolean = false,
     val repairLedFault: Boolean = false,
+    val repairWorkState: RepairWorkState = RepairWorkState(),
+    val npcAgents: List<NpcCustomerAgent> = emptyList(),
+    val doorOpenAngle: Float = 0f,
+    val cameraFocusMode: CameraFocusMode = CameraFocusMode.DEFAULT,
+    val lightningFlash: Float = 0f,
     val cameraYawOffset: Float = 0f,
     val cameraZoom: Float = 1.0f,
     val cctvMode: Boolean = false,
@@ -83,6 +91,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
     private var lastTimeNs = System.nanoTime()
     private var animTime = 0f
     private var walkPhase = 0f
+    private var animatedDoorAngle = 0f
 
     private var camX = 14.5f
     private var camY = 14.2f
@@ -98,7 +107,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         try {
-            shader.init()
+            shader.init(hiResScale = if (snapshot.graphicsQuality >= 2) 2 else 1)
         } catch (_: Throwable) {
         }
     }
@@ -235,12 +244,16 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             lastSceneMode = s.sceneMode
         }
 
+        animatedDoorAngle += (s.doorOpenAngle - animatedDoorAngle) * (dt * 7.5f).coerceIn(0f, 1f)
         updateAutoWalk(s, dt)
         updateCamera(s, dt)
         applySkyAndLighting(s)
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(shader.program)
+        val envWetness = if (s.sceneMode == GameSceneMode.REPAIR_3D) 0f else s.weather.rainIntensity
+        val envLightning = if (s.sceneMode == GameSceneMode.REPAIR_3D) 0f else s.lightningFlash
+        shader.setEnvironmentState(camX, camY, camZ, envWetness, envLightning)
 
         when (s.sceneMode) {
             GameSceneMode.MAIN_MENU -> renderMainMenuOffice(s)
@@ -263,7 +276,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         val dz = tz - playerZ
         val dist = sqrt(dx * dx + dz * dz)
         val speed = if (s.sceneMode == GameSceneMode.FIELD_3D) {
-            4.2f * s.vehicle.travelSpeedBoost * (if (s.weather == WeatherType.RAINY) 0.85f else 1.0f)
+            4.2f * s.vehicle.travelSpeedBoost * s.weather.movementMultiplier
         } else {
             3.3f
         }
@@ -317,13 +330,35 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                     targetZ = -s.officeLevel.halfDepth + 0.6f
                     lx = 0.4f; ly = 0.45f; lz = 0.4f
                 } else {
-                    // Match crisp 45-degree 2.5D dimetric camera height & rotation
-                    val yaw = Math.toRadians((45f + s.cameraYawOffset).toDouble()).toFloat()
-                    val dist = (22.6f + s.officeLevel.level * 2.1f) * zoom
-                    targetX = sin(yaw) * dist
-                    targetY = dist * 0.72f
-                    targetZ = cos(yaw) * dist
-                    lx = -0.35f; ly = 0.42f; lz = 0.25f
+                    when (s.cameraFocusMode) {
+                        CameraFocusMode.DOOR -> {
+                            targetX = -s.officeLevel.halfWidth + 6.4f
+                            targetY = 6.2f
+                            targetZ = 6.0f
+                            lx = -s.officeLevel.halfWidth + 0.2f; ly = 0.9f; lz = 0.25f
+                        }
+                        CameraFocusMode.CASHIER -> {
+                            targetX = 5.4f
+                            targetY = 6.6f
+                            targetZ = 7.0f
+                            lx = -1.8f; ly = 0.75f; lz = 0.7f
+                        }
+                        CameraFocusMode.WORKBENCH -> {
+                            targetX = 8.4f
+                            targetY = 6.4f
+                            targetZ = 5.8f
+                            lx = 2.0f; ly = 0.8f; lz = -1.2f
+                        }
+                        CameraFocusMode.DEFAULT -> {
+                            // Crisp 45-degree 2.5D dimetric camera height & rotation
+                            val yaw = Math.toRadians((45f + s.cameraYawOffset).toDouble()).toFloat()
+                            val dist = (22.6f + s.officeLevel.level * 2.1f) * zoom
+                            targetX = sin(yaw) * dist
+                            targetY = dist * 0.72f
+                            targetZ = cos(yaw) * dist
+                            lx = -0.35f; ly = 0.42f; lz = 0.25f
+                        }
+                    }
                 }
             }
             GameSceneMode.FIELD_3D -> {
@@ -335,11 +370,12 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 lx = playerX * 0.65f; ly = 0.85f; lz = -1.2f
             }
             GameSceneMode.REPAIR_3D -> {
-                val sway = sin(animTime * 0.45f) * 0.16f
+                val sway = sin(animTime * 0.45f) * 0.14f
+                val closeOffset = if (s.activeMinigame == MinigameType.CONNECTOR_CRIMP) -0.95f else 0f
                 targetX = sway
-                targetY = 4.35f
-                targetZ = 5.45f
-                lx = 0f; ly = 0.16f; lz = 0.12f
+                targetY = 4.15f + closeOffset * 0.4f
+                targetZ = 5.25f + closeOffset
+                lx = 0f; ly = 0.18f; lz = 0.08f
             }
         }
 
@@ -361,17 +397,30 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         val hour = s.minuteOfDay / 60f
         val isNight = hour >= 18f || hour < 6f
         val isDusk = (hour in 16.5f..18.5f) || (hour in 5.5f..7.0f)
+        val flashBoost = if (s.sceneMode == GameSceneMode.REPAIR_3D) 0f else s.lightningFlash * 0.36f
 
         val bgR: Float; val bgG: Float; val bgB: Float
         val ambR: Float; val ambG: Float; val ambB: Float
         when {
             s.sceneMode == GameSceneMode.REPAIR_3D -> {
                 bgR = 0.08f; bgG = 0.11f; bgB = 0.17f
-                ambR = 0.46f; ambG = 0.52f; ambB = 0.58f
+                ambR = 0.48f; ambG = 0.54f; ambB = 0.60f
+            }
+            s.weather == WeatherType.STORM -> {
+                bgR = (0.055f + flashBoost * 0.7f).coerceAtMost(0.75f)
+                bgG = (0.075f + flashBoost * 0.78f).coerceAtMost(0.82f)
+                bgB = (0.125f + flashBoost).coerceAtMost(0.95f)
+                ambR = (0.30f + flashBoost).coerceAtMost(0.92f)
+                ambG = (0.34f + flashBoost).coerceAtMost(0.95f)
+                ambB = (0.44f + flashBoost).coerceAtMost(1.0f)
             }
             s.weather == WeatherType.RAINY -> {
-                bgR = 0.09f; bgG = 0.12f; bgB = 0.18f
-                ambR = 0.38f; ambG = 0.42f; ambB = 0.48f
+                bgR = 0.085f; bgG = 0.115f; bgB = 0.175f
+                ambR = 0.37f; ambG = 0.41f; ambB = 0.48f
+            }
+            s.weather == WeatherType.CLOUDY -> {
+                bgR = 0.095f; bgG = 0.120f; bgB = 0.172f
+                ambR = 0.42f; ambG = 0.45f; ambB = 0.50f
             }
             isNight -> {
                 bgR = 0.07f; bgG = 0.09f; bgB = 0.14f
@@ -383,7 +432,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             }
             else -> {
                 bgR = 0.106f; bgG = 0.129f; bgB = 0.180f
-                ambR = 0.48f; ambG = 0.50f; ambB = 0.54f
+                ambR = 0.49f; ambG = 0.51f; ambB = 0.55f
             }
         }
         GLES20.glClearColor(bgR, bgG, bgB, 1f)
@@ -394,7 +443,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
 
     private fun renderMainMenuOffice(s: RenderSceneSnapshot) {
         val level = if (s.officeLevel.level < 3) OfficeLevel.LEVEL_3 else s.officeLevel
-        Model3dDrawer.drawOfficeRoom3D(shader, level, s.wallAccentIndex)
+        Model3dDrawer.drawOfficeRoom3D(shader, level, s.wallAccentIndex, animTime = animTime, weather = s.weather)
         for (f in s.furniture) {
             Model3dDrawer.drawFurniture3D(shader, f.type, f.gridX, f.gridZ, f.rotationDeg.toFloat(), animTime, false, s.pcTier)
         }
@@ -404,7 +453,15 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
     }
 
     private fun renderOffice25D(s: RenderSceneSnapshot) {
-        Model3dDrawer.drawOfficeRoom3D(shader, s.officeLevel, s.wallAccentIndex)
+        Model3dDrawer.drawOfficeRoom3D(
+            shader = shader,
+            level = s.officeLevel,
+            wallAccentIndex = s.wallAccentIndex,
+            includeSidewalk = true,
+            doorOpenAngle = animatedDoorAngle,
+            animTime = animTime,
+            weather = s.weather
+        )
         for (f in s.furniture) {
             val isSel = s.selectedStationId == "furn:${f.type.name}"
             Model3dDrawer.drawFurniture3D(shader, f.type, f.gridX, f.gridZ, f.rotationDeg.toFloat(), animTime, isSel, s.pcTier)
@@ -421,10 +478,48 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             }
         }
 
-        if (s.customersCount > 0) {
-            drawCharacter(x = -1.35f, z = 0.85f, yaw = 270f, walk = 0f, pose = "idle", shirtR = 0.76f, shirtG = 0.50f, shirtB = 0.26f)
-            if (s.customersCount > 1) {
-                drawCharacter(x = -2.45f, z = 2.45f, yaw = 90f, walk = 0f, pose = "typing", shirtR = 0.56f, shirtG = 0.28f, shirtB = 0.30f)
+        val shirtPalette = listOf(
+            Triple(0.78f, 0.48f, 0.22f),
+            Triple(0.56f, 0.28f, 0.34f),
+            Triple(0.24f, 0.56f, 0.68f),
+            Triple(0.68f, 0.60f, 0.26f),
+            Triple(0.46f, 0.36f, 0.66f)
+        )
+        s.npcAgents.forEach { npc ->
+            val col = shirtPalette[npc.shirtIndex.mod(shirtPalette.size)]
+            val npcPose = when {
+                npc.state == NpcState.WAITING -> "typing"
+                npc.carryingRouter -> "carrying"
+                npc.state == NpcState.TRANSACTION -> "phone"
+                else -> "idle"
+            }
+            drawCharacter(
+                x = npc.x,
+                z = npc.z,
+                yaw = npc.yaw,
+                walk = npc.walkPhase,
+                pose = npcPose,
+                shirtR = col.first,
+                shirtG = col.second,
+                shirtB = col.third,
+                isFemale = npc.isFemale
+            )
+        }
+
+        // Exterior rain streaks outside workshop door/window
+        if (s.weather.rainIntensity > 0.3f) {
+            val dropCount = when (s.graphicsQuality) {
+                0 -> 10
+                1 -> 18
+                2 -> 28
+                else -> 40
+            }
+            val tilt = if (s.weather == WeatherType.STORM) 14f else 4f
+            for (i in 0 until dropCount) {
+                val rx = -s.officeLevel.halfWidth - 0.35f - ((i * 1.13f) % 2.4f)
+                val rz = ((i * 1.67f) % 5.4f) - 2.6f
+                val ry = 4.2f - ((animTime * (8f + s.weather.rainIntensity * 4f) + i * 0.35f) % 4.2f)
+                shader.drawMesh(MeshLibrary.unitCube, rx, ry, rz, 0.022f, 0.42f, 0.022f, 0f, 0.68f, 0.86f, 1.0f, 0.62f, rotZ = tilt)
             }
         }
     }
@@ -487,7 +582,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         pose: String,
         shirtR: Float,
         shirtG: Float,
-        shirtB: Float
+        shirtB: Float,
+        isFemale: Boolean = false
     ) {
         val sitting = pose == "typing"
         val repairing = pose == "repairing"
@@ -518,7 +614,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         drawCharacterPart(MeshLibrary.unitCylinder, x, yOff, z, yaw, 0f, 0.67f, 0f, 0.35f, 0.06f, 0.24f, 0.12f, 0.10f, 0.10f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 0.67f, 0.115f, 0.07f, 0.05f, 0.03f, 0.88f, 0.72f, 0.22f)
 
-        drawCharacterPart(MeshLibrary.unitRoundedBox, x, yOff, z, yaw, 0f, 0.96f, 0f, 0.44f, 0.58f, 0.28f, shirtR, shirtG, shirtB, tex = TexId.FABRIC_WEAVE)
+        val torsoW = if (isFemale) 0.39f else 0.44f
+        drawCharacterPart(MeshLibrary.unitRoundedBox, x, yOff, z, yaw, 0f, 0.96f, 0f, torsoW, 0.58f, 0.28f, shirtR, shirtG, shirtB, tex = TexId.FABRIC_WEAVE)
         drawCharacterPart(MeshLibrary.unitCylinder, x, yOff, z, yaw, 0f, 1.21f, 0f, 0.20f, 0.07f, 0.19f, (shirtR + 0.14f).coerceAtMost(1f), (shirtG + 0.16f).coerceAtMost(1f), (shirtB + 0.16f).coerceAtMost(1f))
         drawCharacterPart(MeshLibrary.unitCube, x, yOff, z, yaw, 0.10f, 1.02f, 0.135f, 0.08f, 0.10f, 0.02f, 0.96f, 0.98f, 1.0f, emissive = 0.20f)
 
@@ -540,66 +637,75 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
 
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.24f, 1.15f, 0f, 0.15f, 0.15f, 0.15f, shirtR, shirtG, shirtB)
         drawCharacterPart(MeshLibrary.unitCapsule, x, yOff, z, yaw, -0.26f, 0.96f, 0.03f, 0.13f, 0.44f, 0.13f, shirtR * 0.92f, shirtG * 0.92f, shirtB * 0.92f, rotX = leftArmRot, rotZ = 6f, tex = TexId.FABRIC_WEAVE)
-        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.27f, 0.73f + (if (leftArmRot < -30f) 0.18f else 0f), 0.04f + (if (leftArmRot < -30f) 0.22f else 0f), 0.11f, 0.11f, 0.11f, skinR, skinG, skinB)
+        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.27f, 0.73f + (if (leftArmRot < -30f) 0.18f else 0f), 0.04f + (if (leftArmRot < -30f) 0.22f else 0f), 0.11f, 0.11f, 0.11f, skinR, skinG, skinB, tex = TexId.SKIN_TONE)
 
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.24f, 1.15f, 0f, 0.15f, 0.15f, 0.15f, shirtR, shirtG, shirtB)
         drawCharacterPart(MeshLibrary.unitCapsule, x, yOff, z, yaw, 0.26f, 0.96f, 0.03f, 0.13f, 0.44f, 0.13f, shirtR * 0.92f, shirtG * 0.92f, shirtB * 0.92f, rotX = rightArmRot, rotZ = -6f, tex = TexId.FABRIC_WEAVE)
-        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.27f, 0.73f + (if (rightArmRot < -30f) 0.20f else 0f), 0.04f + (if (rightArmRot < -30f) 0.22f else 0f), 0.11f, 0.11f, 0.11f, skinR, skinG, skinB)
+        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.27f, 0.73f + (if (rightArmRot < -30f) 0.20f else 0f), 0.04f + (if (rightArmRot < -30f) 0.22f else 0f), 0.11f, 0.11f, 0.11f, skinR, skinG, skinB, tex = TexId.SKIN_TONE)
 
-        drawCharacterPart(MeshLibrary.unitCylinder, x, yOff, z, yaw, 0f, 1.27f, 0f, 0.12f, 0.11f, 0.12f, skinR * 0.94f, skinG * 0.94f, skinB * 0.94f)
-        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.43f, 0f, 0.29f, 0.33f, 0.29f, skinR, skinG, skinB)
+        drawCharacterPart(MeshLibrary.unitCylinder, x, yOff, z, yaw, 0f, 1.27f, 0f, 0.12f, 0.11f, 0.12f, skinR * 0.94f, skinG * 0.94f, skinB * 0.94f, tex = TexId.SKIN_TONE)
+        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.43f, 0f, 0.29f, 0.33f, 0.29f, skinR, skinG, skinB, tex = TexId.SKIN_TONE)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.145f, 1.42f, -0.01f, 0.055f, 0.08f, 0.055f, skinR * 0.92f, skinG * 0.90f, skinB * 0.88f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.145f, 1.42f, -0.01f, 0.055f, 0.08f, 0.055f, skinR * 0.92f, skinG * 0.90f, skinB * 0.88f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.41f, 0.148f, 0.045f, 0.05f, 0.045f, skinR * 0.94f, skinG * 0.88f, skinB * 0.84f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.055f, 1.44f, 0.132f, 0.036f, 0.042f, 0.03f, 0.10f, 0.12f, 0.16f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.055f, 1.44f, 0.132f, 0.036f, 0.042f, 0.03f, 0.10f, 0.12f, 0.16f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.49f, -0.025f, 0.315f, 0.24f, 0.315f, 0.14f, 0.11f, 0.12f)
-        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.54f, 0.06f, 0.22f, 0.12f, 0.18f, 0.16f, 0.12f, 0.14f)
+        if (isFemale) {
+            drawCharacterPart(MeshLibrary.unitCapsule, x, yOff, z, yaw, 0f, 1.40f, -0.13f, 0.28f, 0.34f, 0.16f, 0.15f, 0.11f, 0.12f)
+        } else {
+            drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.54f, 0.06f, 0.22f, 0.12f, 0.18f, 0.16f, 0.12f, 0.14f)
+        }
 
         if (carrying) {
-            drawCharacterPart(MeshLibrary.unitCapsule, x, yOff, z, yaw, 0f, 0.96f, 0.34f, 0.34f, 0.15f, 0.26f, 0.06f, 0.72f, 0.95f, emissive = 0.22f)
+            drawCharacterPart(MeshLibrary.unitBeveledBox, x, yOff, z, yaw, 0f, 0.94f, 0.32f, 0.34f, 0.14f, 0.24f, 0.14f, 0.68f, 0.92f, emissive = 0.22f, tex = TexId.PLASTIC_ROUGH)
         }
     }
 
     private fun renderField3D(s: RenderSceneSnapshot) {
-        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.15f, 0f, 34f, 0.3f, 22f, 0f, 0.24f, 0.44f, 0.26f)
-        shader.drawMesh(MeshLibrary.unitCube, 0f, 0.01f, 1.6f, 34f, 0.04f, 3.4f, 0f, 0.85f, 0.85f, 0.85f, tex = TexId.ASPHALT, tileU = 12f, tileV = 2f)
+        // Ground grass & wet asphalt street
+        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.15f, 0f, 34f, 0.3f, 22f, 0f, 0.22f, 0.42f, 0.24f, roughness = 0.88f)
+        shader.drawMesh(MeshLibrary.unitCube, 0f, 0.01f, 1.6f, 34f, 0.04f, 3.4f, 0f, 0.85f, 0.85f, 0.85f, tex = TexId.ASPHALT, tileU = 12f, tileV = 2f, roughness = 0.72f)
+        if (s.weather.rainIntensity > 0.3f) {
+            // Wet reflective road puddles
+            shader.drawMesh(MeshLibrary.unitCylinder, -2.8f, 0.035f, 1.5f, 1.6f, 0.012f, 0.95f, 0f, 0.38f, 0.52f, 0.68f, 0.76f, roughness = 0.06f, metallic = 0.35f)
+            shader.drawMesh(MeshLibrary.unitCylinder, 2.4f, 0.035f, 1.9f, 1.3f, 0.012f, 0.85f, 0f, 0.38f, 0.52f, 0.68f, 0.76f, roughness = 0.06f, metallic = 0.35f)
+        }
         for (rx in -12..12 step 3) {
             shader.drawMesh(MeshLibrary.unitCube, rx.toFloat(), 0.035f, 1.6f, 1.3f, 0.01f, 0.12f, 0f, 0.95f, 0.85f, 0.25f)
         }
         shader.drawMesh(MeshLibrary.unitCube, 0f, 0.03f, -0.6f, 34f, 0.06f, 1.1f, 0f, 0.76f, 0.78f, 0.80f, tex = TexId.FLOOR_TILE, tileU = 14f, tileV = 1f)
 
+        // ISP Fiber Utility Poles, ODP Fat Boxes & Overhead Lines
         for (px in -9..9 step 6) {
-            shader.drawMesh(MeshLibrary.unitCylinder, px.toFloat(), 2.2f, -0.2f, 0.18f, 4.4f, 0.18f, 0f, 0.38f, 0.38f, 0.42f, tex = TexId.BRUSHED_METAL)
+            shader.drawMesh(MeshLibrary.unitCylinder, px.toFloat(), 2.2f, -0.2f, 0.18f, 4.4f, 0.18f, 0f, 0.38f, 0.38f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
             shader.drawMesh(MeshLibrary.unitCube, px.toFloat(), 4.1f, -0.2f, 0.9f, 0.12f, 0.12f, 0f, 0.48f, 0.50f, 0.54f)
-            shader.drawMesh(MeshLibrary.unitCube, px.toFloat(), 2.8f, -0.08f, 0.24f, 0.32f, 0.14f, 0f, 0.90f, 0.92f, 0.95f)
+            val isOutageHere = s.activeOutageZone == s.fieldZone
+            shader.drawMesh(MeshLibrary.unitBeveledBox, px.toFloat(), 2.8f, -0.08f, 0.26f, 0.34f, 0.16f, 0f, 0.90f, 0.92f, 0.95f, tex = TexId.PLASTIC_ROUGH)
+            shader.drawMesh(MeshLibrary.unitSphere, px.toFloat(), 2.85f, 0.02f, 0.07f, 0.07f, 0.04f, 0f, if (isOutageHere) 0.98f else 0.12f, if (isOutageHere) 0.18f else 0.92f, 0.22f, emissive = 0.85f)
             if (px < 9) {
                 shader.drawMesh(MeshLibrary.unitCube, px + 3f, 4.05f, -0.2f, 6.0f, 0.03f, 0.03f, 0f, 0.08f, 0.10f, 0.14f)
             }
         }
 
-        val isShop = s.fieldZone == ServiceZone.PERTOKOAN || s.fieldZone == ServiceZone.KAWASAN_BISNIS
+        // Distinct 3D Building Styles per FieldLocationType
+        val locTypes = listOf(
+            s.fieldLocationType,
+            FieldLocationType.entries[(s.fieldLocationType.ordinal + 1) % FieldLocationType.entries.size],
+            FieldLocationType.entries[(s.fieldLocationType.ordinal + 2) % FieldLocationType.entries.size]
+        )
         for (i in 0 until 3) {
             val hx = -4.5f + i * 4.5f
             val hz = -4.0f
             val isTarget = (i == s.fieldTargetHouseIndex % 3)
-            val wallR = if (isShop) 0.78f else if (i == 0) 0.90f else if (i == 1) 0.86f else 0.80f
-            val wallG = if (isShop) 0.80f else 0.86f
-            val wallB = if (isShop) 0.85f else 0.78f
-
-            shader.drawMesh(MeshLibrary.unitCube, hx, 1.35f, hz, 3.2f, 2.7f, 2.8f, 0f, wallR, wallG, wallB, tex = if (isShop) TexId.FLOOR_TILE else TexId.BRICK_WALL, tileU = 2f, tileV = 2f)
-            val roofR = if (isShop) 0.18f else 0.68f
-            val roofG = if (isShop) 0.38f else 0.26f
-            val roofB = if (isShop) 0.66f else 0.20f
-            shader.drawMesh(MeshLibrary.unitCube, hx, 2.95f, hz, 3.55f, 0.55f, 3.15f, 0f, roofR, roofG, roofB)
-            shader.drawMesh(MeshLibrary.unitCube, hx, 0.85f, hz + 1.42f, 0.75f, 1.65f, 0.06f, 0f, 0.56f, 0.38f, 0.24f, tex = TexId.WOOD_WARM)
-            val winGlow = if (s.minuteOfDay >= 18 * 60) 0.65f else 0.2f
-            shader.drawMesh(MeshLibrary.unitCube, hx - 0.9f, 1.45f, hz + 1.42f, 0.65f, 0.65f, 0.06f, 0f, 0.95f, 0.85f, 0.55f, 1f, winGlow)
-            shader.drawMesh(MeshLibrary.unitCube, hx + 0.9f, 1.45f, hz + 1.42f, 0.65f, 0.65f, 0.06f, 0f, 0.95f, 0.85f, 0.55f, 1f, winGlow)
+            val bType = if (isTarget) s.fieldLocationType else locTypes[i]
+            drawFieldBuilding3D(bType, hx, hz, s.minuteOfDay)
 
             if (isTarget) {
                 val pulse = 0.5f + 0.4f * sin(animTime * 4f)
-                shader.drawMesh(MeshLibrary.unitCylinder, hx, 0.05f, hz + 1.95f, 1.2f, 0.06f, 1.2f, 0f, 0.96f, 0.76f, 0.14f, 0.85f, pulse)
+                val beaconR = if (s.activeOutageZone == s.fieldZone) 0.98f else 0.96f
+                val beaconG = if (s.activeOutageZone == s.fieldZone) 0.24f else 0.76f
+                shader.drawMesh(MeshLibrary.unitCylinder, hx, 0.05f, hz + 1.95f, 1.2f, 0.06f, 1.2f, 0f, beaconR, beaconG, 0.14f, 0.85f, pulse)
                 drawCharacter(x = hx + 0.55f, z = hz + 1.85f, yaw = 0f, walk = 0f, pose = "idle", shirtR = 0.86f, shirtG = 0.48f, shirtB = 0.22f)
             }
         }
@@ -607,39 +713,101 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         Model3dDrawer.drawVehicle3D(shader, s.vehicle, -6.5f, 0.02f, 1.6f)
         drawCharacter(x = playerX, z = playerZ, yaw = playerYaw, walk = walkPhase, pose = if (s.activePose == "phone") "phone" else "carrying", shirtR = 0.10f, shirtG = 0.38f, shirtB = 0.76f)
 
-        if (s.weather == WeatherType.RAINY) {
-            val dropCount = if (s.graphicsQuality == 0) 12 else 28
+        // Heavy Rain & Storm Lightning Streaks scaled by Graphics Quality (0..3)
+        if (s.weather.rainIntensity > 0.3f) {
+            val dropCount = when (s.graphicsQuality) {
+                0 -> 14
+                1 -> 26
+                2 -> 42
+                else -> 64
+            }
+            val speedMult = if (s.weather == WeatherType.STORM) 12.5f else 8.5f
+            val windTilt = if (s.weather == WeatherType.STORM) 16f else 5f
             for (i in 0 until dropCount) {
-                val rx = ((i * 1.73f) % 16f) - 8f
-                val rz = ((i * 2.41f) % 10f) - 5f
-                val ry = 5.0f - ((animTime * 8f + i * 0.4f) % 5.0f)
-                shader.drawMesh(MeshLibrary.unitCube, rx, ry, rz, 0.025f, 0.45f, 0.025f, 0f, 0.65f, 0.85f, 1.0f, 0.65f)
+                val rx = ((i * 1.73f) % 18f) - 9f
+                val rz = ((i * 2.41f) % 12f) - 6f
+                val ry = 5.4f - ((animTime * speedMult + i * 0.31f) % 5.4f)
+                shader.drawMesh(MeshLibrary.unitCube, rx, ry, rz, 0.025f, 0.52f, 0.025f, 0f, 0.68f, 0.86f, 1.0f, 0.68f, rotZ = windTilt)
+            }
+        }
+    }
+
+    private fun drawFieldBuilding3D(type: FieldLocationType, hx: Float, hz: Float, minuteOfDay: Int) {
+        val winGlow = if (minuteOfDay >= 18 * 60) 0.72f else 0.22f
+        val (wr, wg, wb) = type.wallTintRgb
+        val (rr, rg, rb) = type.roofTintRgb
+        when (type) {
+            FieldLocationType.SIMPLE_HOUSE -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 1.25f, hz, 3.1f, 2.5f, 2.7f, 0f, wr, wg, wb, tex = TexId.BRICK_WALL, tileU = 2f, tileV = 2f)
+                shader.drawMesh(MeshLibrary.unitPrism, hx, 3.0f, hz, 3.45f, 1.15f, 3.05f, 0f, rr, rg, rb)
+                shader.drawMesh(MeshLibrary.unitCube, hx, 0.82f, hz + 1.38f, 0.74f, 1.60f, 0.06f, 0f, 0.54f, 0.36f, 0.22f, tex = TexId.WOOD_WARM)
+                shader.drawMesh(MeshLibrary.unitCube, hx - 0.85f, 1.40f, hz + 1.38f, 0.60f, 0.60f, 0.06f, 0f, 0.95f, 0.85f, 0.55f, 1f, winGlow)
+                shader.drawMesh(MeshLibrary.unitCube, hx + 0.85f, 1.40f, hz + 1.38f, 0.60f, 0.60f, 0.06f, 0f, 0.95f, 0.85f, 0.55f, 1f, winGlow)
+            }
+            FieldLocationType.MODERN_HOUSE -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx - 0.35f, 1.45f, hz, 2.5f, 2.9f, 2.8f, 0f, wr, wg, wb, tex = TexId.PLASTIC_ROUGH)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx + 0.95f, 1.0f, hz + 0.2f, 1.2f, 2.0f, 2.4f, 0f, 0.72f, 0.76f, 0.82f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 2.95f, hz, 3.65f, 0.24f, 3.25f, 0f, rr, rg, rb, tex = TexId.BRUSHED_METAL)
+                shader.drawMesh(MeshLibrary.unitCube, hx - 0.45f, 1.85f, hz + 1.42f, 1.4f, 0.9f, 0.06f, 0f, 0.68f, 0.90f, 1.0f, 0.9f, winGlow)
+                shader.drawMesh(MeshLibrary.unitCube, hx + 0.85f, 0.85f, hz + 1.42f, 0.72f, 1.65f, 0.06f, 0f, 0.32f, 0.26f, 0.22f, tex = TexId.WOOD_WARM)
+            }
+            FieldLocationType.WARUNG_SHOP -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 1.2f, hz, 3.2f, 2.4f, 2.6f, 0f, wr, wg, wb, tex = TexId.BRICK_WALL, tileU = 2f, tileV = 1.5f)
+                shader.drawMesh(MeshLibrary.unitPrism, hx, 2.8f, hz, 3.55f, 0.95f, 2.95f, 0f, rr, rg, rb)
+                // Striped Green-Yellow Warung Canopy Awning + Open Front Serving Counter
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 1.92f, hz + 1.55f, 3.1f, 0.14f, 0.95f, 0f, 0.16f, 0.66f, 0.42f, rotX = 18f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx - 0.35f, 0.65f, hz + 1.38f, 1.65f, 0.75f, 0.35f, 0f, 0.78f, 0.54f, 0.30f, tex = TexId.WOOD_WARM)
+                shader.drawMesh(MeshLibrary.unitCube, hx + 0.95f, 0.85f, hz + 1.35f, 0.68f, 1.62f, 0.06f, 0f, 0.45f, 0.32f, 0.22f, tex = TexId.WOOD_WARM)
+            }
+            FieldLocationType.CAFE_MINIMARKET -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 1.45f, hz, 3.4f, 2.9f, 2.8f, 0f, wr, wg, wb, tex = TexId.FLOOR_TILE, tileU = 2f, tileV = 2f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 2.95f, hz, 3.65f, 0.38f, 3.15f, 0f, rr, rg, rb)
+                // Glowing Signboard + Glass Cafe Facade + Outdoor Table
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 2.55f, hz + 1.48f, 2.4f, 0.36f, 0.14f, 0f, 0.08f, 0.82f, 0.98f, 1f, 0.55f, tex = TexId.DECALS_ISP)
+                shader.drawMesh(MeshLibrary.unitCube, hx - 0.55f, 1.15f, hz + 1.42f, 1.55f, 1.50f, 0.06f, 0f, 0.64f, 0.88f, 0.98f, 0.75f, winGlow)
+                shader.drawMesh(MeshLibrary.unitCylinder, hx + 0.95f, 0.40f, hz + 1.75f, 0.55f, 0.06f, 0.55f, 0f, 0.88f, 0.88f, 0.90f)
+                shader.drawMesh(MeshLibrary.unitCylinder, hx + 0.95f, 0.20f, hz + 1.75f, 0.08f, 0.40f, 0.08f, 0f, 0.22f, 0.24f, 0.28f)
+            }
+            FieldLocationType.SMALL_OFFICE -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 1.95f, hz, 3.3f, 3.9f, 2.9f, 0f, wr, wg, wb, tex = TexId.FLOOR_TILE, tileU = 2f, tileV = 3f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 3.98f, hz, 3.55f, 0.28f, 3.15f, 0f, rr, rg, rb, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+                shader.drawMesh(MeshLibrary.unitCube, hx, 1.35f, hz + 1.47f, 2.4f, 0.75f, 0.06f, 0f, 0.58f, 0.84f, 0.98f, 0.85f, winGlow)
+                shader.drawMesh(MeshLibrary.unitCube, hx, 2.85f, hz + 1.47f, 2.4f, 0.75f, 0.06f, 0f, 0.58f, 0.84f, 0.98f, 0.85f, winGlow)
+                // Rooftop Microwave Relay Dish
+                shader.drawMesh(MeshLibrary.unitCylinder, hx + 0.85f, 4.35f, hz, 0.08f, 0.55f, 0.08f, 0f, 0.80f, 0.84f, 0.88f, tex = TexId.BRUSHED_METAL)
+                shader.drawMesh(MeshLibrary.unitSphere, hx + 0.85f, 4.60f, hz + 0.12f, 0.38f, 0.38f, 0.14f, 0f, 0.92f, 0.94f, 0.98f)
             }
         }
     }
 
     private fun renderRepairWorkbench3D(s: RenderSceneSnapshot) {
         // Textured Warm Wooden Workbench + Grid ESD Mat + Tools
-        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.05f, 0f, 4.6f, 0.12f, 3.0f, 0f, 0.84f, 0.68f, 0.48f, tex = TexId.WOOD_WARM, tileU = 3f, tileV = 2f)
-        shader.drawMesh(MeshLibrary.unitCube, 0f, 0.02f, 0f, 2.7f, 0.025f, 1.75f, 0f, 0.94f, 0.98f, 0.94f, tex = TexId.ESD_MAT, tileU = 3f, tileV = 2f)
+        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.05f, 0f, 4.8f, 0.12f, 3.1f, 0f, 0.84f, 0.68f, 0.48f, tex = TexId.WOOD_WARM, tileU = 3f, tileV = 2f, roughness = 0.58f)
+        shader.drawMesh(MeshLibrary.unitCube, 0f, 0.02f, 0f, 2.7f, 0.025f, 1.75f, 0f, 0.94f, 0.98f, 0.94f, tex = TexId.ESD_MAT, tileU = 3f, tileV = 2f, roughness = 0.48f)
 
-        // Detailed Screwdriver + Blue Organizer Tray + Cable Tester side prop
-        shader.drawMesh(MeshLibrary.unitCube, -1.72f, 0.08f, 0.30f, 0.46f, 0.10f, 0.56f, 12f, 0.16f, 0.46f, 0.88f)
-        shader.drawMesh(MeshLibrary.unitCapsule, 1.56f, 0.06f, 0.42f, 0.10f, 0.34f, 0.10f, 25f, 0.92f, 0.24f, 0.18f, rotX = 90f)
-        shader.drawMesh(MeshLibrary.unitCylinder, 1.72f, 0.06f, 0.72f, 0.03f, 0.32f, 0.03f, 25f, 0.82f, 0.84f, 0.88f, rotX = 90f, tex = TexId.BRUSHED_METAL)
+        // Detailed Screwdriver + Organizer Tray + Digital Multimeter & Solder Station props
+        shader.drawMesh(MeshLibrary.unitBeveledBox, -1.72f, 0.08f, 0.30f, 0.46f, 0.10f, 0.56f, 12f, 0.16f, 0.46f, 0.88f, tex = TexId.PLASTIC_ROUGH)
+        shader.drawMesh(MeshLibrary.unitBeveledBox, 1.56f, 0.12f, -0.45f, 0.52f, 0.22f, 0.44f, -14f, 0.14f, 0.42f, 0.78f, tex = TexId.PLASTIC_ROUGH)
+        shader.drawMesh(MeshLibrary.unitCube, 1.56f, 0.24f, -0.42f, 0.28f, 0.02f, 0.14f, -14f, 0.96f, 0.42f, 0.18f, 1f, 0.6f)
+        shader.drawMesh(MeshLibrary.unitBeveledBox, 1.75f, 0.08f, 0.15f, 0.56f, 0.16f, 0.82f, -8f, 0.82f, 0.22f, 0.20f, tex = TexId.PLASTIC_ROUGH)
 
         // Dynamic Hardware Model selected by active Minigame!
         val deviceKind = when (s.activeMinigame) {
-            MinigameType.NETWORK_CONFIG -> "LAPTOP"
-            MinigameType.INTERNET_TESTING -> "LAPTOP"
-            MinigameType.DEVICE_DIAGNOSIS -> "CABLE_TESTER"
+            MinigameType.CONNECTOR_CRIMP -> "CABLE_ZOOM"
+            MinigameType.NETWORK_CONFIG, MinigameType.INTERNET_TESTING -> "LAPTOP"
+            MinigameType.CABLE_TEST, MinigameType.FIBER_MAINTENANCE -> "CABLE_TESTER"
             MinigameType.CABLE_CONNECTION -> "ONT"
             else -> "ROUTER"
         }
-        val spin = sin(animTime * 0.45f) * 8f
+        val spin = sin(animTime * 0.45f) * 7f
         val showOpen = s.activeMinigame == MinigameType.ROUTER_ASSEMBLY ||
             s.activeMinigame == MinigameType.ROUTER_TROUBLESHOOTING ||
-            s.repairCoverOpen
+            s.activeMinigame == MinigameType.CLEANING_DUST ||
+            s.activeMinigame == MinigameType.PCB_DIAGNOSTIC ||
+            s.activeMinigame == MinigameType.COMPONENT_REPLACE ||
+            s.activeMinigame == MinigameType.SOLDERING ||
+            s.repairCoverOpen ||
+            s.repairWorkState.lidRemoved
 
         Model3dDrawer.drawHardwareDevice3D(
             shader = shader,
@@ -652,49 +820,60 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             signalQuality = s.repairSignalQuality,
             faultLed = s.repairLedFault,
             animTime = animTime,
-            scale = 1.05f
+            scale = if (deviceKind == "CABLE_ZOOM") 1.18f else 1.05f,
+            repairWork = s.repairWorkState,
+            deviceCondition = s.deviceCondition
         )
 
-        // Side Cable Tester & Red Toolbox Tray during repair/install stages
-        shader.drawMesh(MeshLibrary.unitCube, 1.75f, 0.08f, -0.05f, 0.58f, 0.18f, 0.88f, -8f, 0.82f, 0.22f, 0.20f)
         if (deviceKind == "ROUTER" || deviceKind == "ONT") {
             Model3dDrawer.drawHardwareDevice3D(
                 shader = shader,
                 deviceKind = "CABLE_TESTER",
-                tx = -1.18f,
+                tx = -1.24f,
                 ty = 0.06f,
-                tz = -0.30f,
+                tz = -0.34f,
                 rotY = 18f,
                 animTime = animTime,
-                scale = 0.58f
+                scale = 0.56f
             )
         }
 
-        // Animated 3D Technician Hands & Active Precision Tool over ESD Mat
-        val handBobX = sin(animTime * 2.6f) * 0.08f
-        val handBobY = abs(sin(animTime * 5.2f)) * 0.03f
-        val skinR = 0.88f; val skinG = 0.70f; val skinB = 0.56f
-        // Right working hand + forearm
-        shader.drawMesh(MeshLibrary.unitCapsule, 0.42f + handBobX, 0.34f + handBobY, 0.72f, 0.22f, 0.44f, 0.24f, -22f, skinR, skinG, skinB, rotX = 68f)
-        shader.drawMesh(MeshLibrary.unitSphere, 0.24f + handBobX, 0.38f + handBobY, 0.42f, 0.20f, 0.16f, 0.22f, -20f, skinR, skinG, skinB)
-        when (s.activeMinigame) {
-            MinigameType.DEVICE_DIAGNOSIS, MinigameType.SIGNAL_CALIBRATION -> {
-                // Dual Multimeter / Optical Probes (Left black probe + Right red probe)
-                shader.drawMesh(MeshLibrary.unitCapsule, -0.44f - handBobX * 0.5f, 0.33f + handBobY, 0.70f, 0.21f, 0.42f, 0.22f, 22f, skinR, skinG, skinB, rotX = 68f)
-                shader.drawMesh(MeshLibrary.unitSphere, -0.26f - handBobX * 0.5f, 0.37f + handBobY, 0.42f, 0.19f, 0.15f, 0.21f, 20f, skinR, skinG, skinB)
-                shader.drawMesh(MeshLibrary.unitCylinder, 0.18f + handBobX, 0.34f + handBobY, 0.24f, 0.045f, 0.36f, 0.045f, -24f, 0.86f, 0.18f, 0.18f, rotX = 56f)
-                shader.drawMesh(MeshLibrary.unitCylinder, -0.20f - handBobX * 0.5f, 0.34f + handBobY, 0.24f, 0.045f, 0.36f, 0.045f, 24f, 0.14f, 0.16f, 0.20f, rotX = 56f)
-            }
-            MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.CABLE_CONNECTION -> {
-                // Precision Fiber Splicer / Soldering Iron with cyan glow tip
-                shader.drawMesh(MeshLibrary.unitCylinder, 0.16f + handBobX, 0.36f + handBobY, 0.24f, 0.055f, 0.40f, 0.055f, -26f, 0.12f, 0.65f, 0.92f, rotX = 52f)
-                shader.drawMesh(MeshLibrary.unitSphere, 0.04f + handBobX, 0.28f + handBobY, 0.09f, 0.04f, 0.04f, 0.04f, 0f, 0.22f, 0.92f, 1.0f, emissive = 0.85f)
-            }
-            else -> {
-                // Precision Amber Screwdriver (Obeng Presisi)
-                shader.drawMesh(MeshLibrary.unitCapsule, 0.17f + handBobX, 0.40f + handBobY, 0.29f, 0.065f, 0.22f, 0.065f, -22f, 0.94f, 0.64f, 0.14f, rotX = 52f)
-                shader.drawMesh(MeshLibrary.unitCylinder, 0.10f + handBobX, 0.31f + handBobY, 0.16f, 0.025f, 0.26f, 0.025f, -22f, 0.85f, 0.88f, 0.92f, rotX = 52f, tex = TexId.BRUSHED_METAL)
+        // Soldering smoke puffs during SOLDERING minigame
+        if (s.activeMinigame == MinigameType.SOLDERING || s.repairWorkState.activeTool == WorkbenchTool.SOLDER) {
+            for (p in 0 until 4) {
+                val py = 0.34f + ((animTime * 0.55f + p * 0.25f) % 0.65f)
+                val px = 0.16f + sin(animTime * 3f + p) * 0.06f
+                val alpha = (0.45f - (py - 0.34f) * 0.6f).coerceIn(0.05f, 0.45f)
+                shader.drawMesh(MeshLibrary.unitSphere, px, py, 0.06f, 0.10f, 0.09f, 0.10f, 0f, 0.88f, 0.92f, 0.96f, alpha)
             }
         }
+
+        // Anatomically Rigged 3D Technician Hands & Active Precision Tool over ESD Mat
+        val handBobX = sin(animTime * 2.5f) * 0.07f
+        val handBobY = abs(sin(animTime * 5.0f)) * 0.025f
+        val activeTool = s.repairWorkState.activeTool
+        val leftTool = if (activeTool == WorkbenchTool.MULTIMETER) WorkbenchTool.MULTIMETER else null
+        Model3dDrawer.drawRiggedHand3D(
+            shader = shader,
+            isRightHand = true,
+            baseX = 0.36f + handBobX,
+            baseY = 0.36f + handBobY,
+            baseZ = 0.46f,
+            yaw = -18f,
+            gripCurl = 0.92f,
+            tool = activeTool,
+            animTime = animTime
+        )
+        Model3dDrawer.drawRiggedHand3D(
+            shader = shader,
+            isRightHand = false,
+            baseX = -0.38f - handBobX * 0.4f,
+            baseY = 0.34f + handBobY,
+            baseZ = 0.48f,
+            yaw = 18f,
+            gripCurl = if (leftTool != null) 0.88f else 0.35f,
+            tool = leftTool,
+            animTime = animTime
+        )
     }
 }

@@ -72,6 +72,8 @@ fun NayrexGameRoot(
     val tappedTutorialObjects by vm.tappedTutorialObjects.collectAsStateWithLifecycle()
     val learnModeEnabled by vm.learnModeEnabled.collectAsStateWithLifecycle()
     val lastJobGrade by vm.lastJobGrade.collectAsStateWithLifecycle()
+    val repairWork by vm.repairWorkState.collectAsStateWithLifecycle()
+    val npcAgents by vm.npcAgents.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -176,6 +178,7 @@ fun NayrexGameRoot(
                     state = state,
                     sceneMode = sceneMode,
                     simSpeed = simSpeed,
+                    npcCount = npcAgents.size,
                     onSetSimSpeed = { vm.setSimSpeed(it) },
                     onRotateCamera = { vm.rotateCamera() },
                     onOpenPause = { vm.openModal(ActiveModal.PAUSE_MENU) },
@@ -216,8 +219,12 @@ fun NayrexGameRoot(
                         inventory = state.inventory,
                         balance = state.balance,
                         timeFormatted = state.timeFormatted,
+                        weather = state.weather,
+                        repairWork = repairWork,
                         learnModeEnabled = learnModeEnabled,
                         onToggleLearnMode = { vm.toggleLearnMode(it) },
+                        onUpdateRepairWork = vm::updateRepairWorkState,
+                        onPlaySfx = vm::playWorkshopSfx,
                         onOpenPause = { vm.openModal(ActiveModal.PAUSE_MENU) },
                         onExitRepair = { vm.exitRepairWithoutPenalty() },
                         onUpdate3dVisuals = { sig, cov, fault -> vm.updateRepairVisuals(sig, cov, fault) },
@@ -398,6 +405,7 @@ private fun GameHudOverlay(
     state: GameState,
     sceneMode: GameSceneMode,
     simSpeed: Int,
+    npcCount: Int,
     onSetSimSpeed: (Int) -> Unit,
     onRotateCamera: () -> Unit,
     onOpenPause: () -> Unit,
@@ -607,10 +615,11 @@ private fun GameHudOverlay(
                                 )
                                 val badgeText = when {
                                     tech != null -> "${tech.name.substringBefore(" ")} ${(job.progress * 100).toInt()}%"
-                                    job.type == JobType.SERVICE_REPAIR -> "Servis Meja 3D"
-                                    else -> "Instalasi Baru"
+                                    job.isEmergencyOutage -> "DARURAT OUTAGE • ${job.zone.displayName}"
+                                    job.type == JobType.SERVICE_REPAIR -> "Servis: ${job.deviceCondition.label}"
+                                    else -> "Pasang: ${job.locationType.label}"
                                 }
-                                Text(badgeText, style = MaterialTheme.typography.labelSmall, color = accent, fontSize = 10.sp, maxLines = 1)
+                                Text(badgeText, style = MaterialTheme.typography.labelSmall, color = if (job.isEmergencyOutage) NayrexCrimson else accent, fontSize = 10.sp, maxLines = 1)
                             }
                             Text(
                                 formatRupiah(job.rewardFee),
@@ -624,12 +633,28 @@ private fun GameHudOverlay(
             }
         }
 
-        // TOP-CENTER: Compact ISP Telemetry Status Pills
+        // TOP-CENTER: Compact ISP Telemetry, Weather & Emergency Outage Pills
         Row(
             modifier = Modifier.align(Alignment.TopCenter),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IspPill("OLT: ${state.usedBandwidthMbps}/${state.bandwidthCapacityMbps} Mbps")
+            val speedPenaltyPct = ((1f - state.weather.movementMultiplier) * 100).toInt()
+            if (speedPenaltyPct > 0) {
+                IspPill(
+                    text = "${state.weather.label} • Kerja -$speedPenaltyPct%",
+                    accentColor = if (state.weather == WeatherType.STORM) NayrexAmber else NayrexCyanBright
+                )
+            }
+            state.activeOutageZone?.let { outage ->
+                IspPill(
+                    text = "OUTAGE: ${outage.displayName}",
+                    accentColor = NayrexCrimson
+                )
+            }
+            if (sceneMode == GameSceneMode.OFFICE_25D && npcCount > 0) {
+                IspPill("Tamu Bengkel: $npcCount")
+            }
             if (state.loan.active) {
                 IspPill("Cicilan ${formatRupiah(state.loan.dailyInstallment)} (${state.loan.daysRemaining}h)")
             }
@@ -815,16 +840,16 @@ private fun IspSpeedButton(label: String, active: Boolean, tag: String, onClick:
 }
 
 @Composable
-private fun IspPill(text: String) {
+private fun IspPill(text: String, accentColor: Color = NayrexCyanBright) {
     Surface(
         color = Color(0xE6141D2E),
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.border(1.dp, Color(0xFF2D4163), RoundedCornerShape(10.dp))
+        modifier = Modifier.border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = NayrexCyanBright,
+            color = accentColor,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
         )

@@ -88,6 +88,16 @@ class GameViewModel(
     private val _repairSignalQuality = MutableStateFlow(0.45f)
     private val _repairCoverOpen = MutableStateFlow(false)
     private val _repairLedFault = MutableStateFlow(false)
+    private val _repairWorkState = MutableStateFlow(RepairWorkState())
+    val repairWorkState: StateFlow<RepairWorkState> = _repairWorkState.asStateFlow()
+
+    private val _npcAgents = MutableStateFlow(defaultInitialNpcs())
+    val npcAgents: StateFlow<List<NpcCustomerAgent>> = _npcAgents.asStateFlow()
+
+    private val _doorOpenAngle = MutableStateFlow(0f)
+    private val _cameraFocusMode = MutableStateFlow(CameraFocusMode.DEFAULT)
+    private val _lightningFlash = MutableStateFlow(0f)
+    private var weatherTickCounter = 0
 
     private val _activePose = MutableStateFlow("idle")
     private val _selectedStationId = MutableStateFlow<String?>(null)
@@ -160,7 +170,7 @@ class GameViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), CloudUiState.Loading)
 
-    val renderSnapshot: StateFlow<RenderSceneSnapshot> = combine(
+    private val baseRenderCombine = combine(
         gameState,
         sceneMode,
         fieldSession,
@@ -174,6 +184,31 @@ class GameViewModel(
         _activePose,
         _selectedStationId
     ) { arr ->
+        arr
+    }
+
+    private val liveWorkshopCombine = combine(
+        _repairWorkState,
+        _npcAgents,
+        _doorOpenAngle,
+        _cameraFocusMode,
+        _lightningFlash
+    ) { rws, npcs, doorAng, camFocus, flash ->
+        LiveWorkshopState(rws, npcs, doorAng, camFocus, flash)
+    }
+
+    private data class LiveWorkshopState(
+        val rws: RepairWorkState,
+        val npcs: List<NpcCustomerAgent>,
+        val doorAng: Float,
+        val camFocus: CameraFocusMode,
+        val flash: Float
+    )
+
+    val renderSnapshot: StateFlow<RenderSceneSnapshot> = combine(
+        baseRenderCombine,
+        liveWorkshopCombine
+    ) { arr, live ->
         val st = arr[0] as GameState
         val mode = arr[1] as GameSceneMode
         val fs = arr[2] as FieldSession?
@@ -202,13 +237,21 @@ class GameViewModel(
             customersCount = st.customers.size,
             minuteOfDay = st.minuteOfDay,
             weather = st.weather,
+            activeOutageZone = st.activeOutageZone,
             vehicle = st.ownedVehicle,
             fieldTargetHouseIndex = fs?.houseIndex ?: 0,
             fieldZone = fs?.zone ?: ServiceZone.PERKAMPUNGAN,
+            fieldLocationType = activeJob?.locationType ?: FieldLocationType.SIMPLE_HOUSE,
+            deviceCondition = activeJob?.deviceCondition ?: DeviceCondition.NORMAL,
             activeMinigame = activeMini,
             repairSignalQuality = sig,
             repairCoverOpen = cover,
             repairLedFault = fault,
+            repairWorkState = live.rws,
+            npcAgents = live.npcs,
+            doorOpenAngle = live.doorAng,
+            cameraFocusMode = live.camFocus,
+            lightningFlash = live.flash,
             cameraYawOffset = yaw,
             cameraZoom = zoom,
             cctvMode = cctv,
@@ -229,6 +272,11 @@ class GameViewModel(
                 audioManager.voiceVolume = s.voiceVolume
                 audioManager.sfxVolume = s.sfxVolume
                 audioManager.musicVolume = s.musicVolume
+            }
+        }
+        viewModelScope.launch {
+            gameState.map { it.weather }.distinctUntilChanged().collect { w ->
+                audioManager.setWeatherAmbience(w.rainIntensity)
             }
         }
         startSimulationClock()
@@ -275,24 +323,139 @@ class GameViewModel(
         }
     }
 
+    private fun defaultInitialNpcs(): List<NpcCustomerAgent> = listOf(
+        NpcCustomerAgent(
+            id = "npc_init_1",
+            name = "Pak Hendra",
+            isFemale = false,
+            shirtIndex = 0,
+            hairIndex = 1,
+            state = NpcState.INTERACTING,
+            x = -1.45f,
+            z = 0.82f,
+            yaw = 270f,
+            carryingRouter = true,
+            paymentMethod = PaymentMethod.QRIS,
+            amountDue = 250_000L,
+            intentRepair = true
+        ),
+        NpcCustomerAgent(
+            id = "npc_init_2",
+            name = "Ibu Nita",
+            isFemale = true,
+            shirtIndex = 2,
+            hairIndex = 0,
+            state = NpcState.WAITING,
+            x = -2.42f,
+            z = 2.45f,
+            yaw = 90f,
+            carryingRouter = false,
+            paymentMethod = PaymentMethod.CASH,
+            amountDue = 185_000L
+        )
+    )
+
     private fun advanceTimeTick() {
+        weatherTickCounter++
+        tickNpcCustomerAgents()
+        val lightningHit = _gameState.value.weather == WeatherType.STORM && Random.nextFloat() < 0.08f
+        if (lightningHit) {
+            _lightningFlash.value = 1.0f
+            audioManager.playSfx(SoundEffect.THUNDER)
+            viewModelScope.launch {
+                delay(180L)
+                _lightningFlash.value = 0f
+            }
+        }
+
         _gameState.update { st ->
             val nextMin = st.minuteOfDay + 3
             val updatedEmployees = st.employees.toMutableList()
             val updatedJobs = st.jobs.toMutableList()
             val updatedTx = st.transactions.toMutableList()
+            val updatedCustomers = st.customers.toMutableList()
+            val updatedNotifs = st.notifications.toMutableList()
             var revDelta = 0L
             var jobsDoneDelta = 0
             var repDelta = 0
             var xpDelta = 0
 
+            // Dynamic intra-day weather shifting
+            var nextWeather = st.weather
+            if (weatherTickCounter % 18 == 0 && Random.nextFloat() < 0.42f) {
+                nextWeather = when (st.weather) {
+                    WeatherType.SUNNY -> if (Random.nextFloat() < 0.7f) WeatherType.CLOUDY else WeatherType.SUNNY
+                    WeatherType.CLOUDY -> when (Random.nextInt(3)) {
+                        0 -> WeatherType.RAINY
+                        1 -> WeatherType.SUNNY
+                        else -> WeatherType.CLOUDY
+                    }
+                    WeatherType.RAINY -> when (Random.nextInt(3)) {
+                        0 -> WeatherType.STORM
+                        1 -> WeatherType.CLOUDY
+                        else -> WeatherType.RAINY
+                    }
+                    WeatherType.STORM -> if (Random.nextFloat() < 0.55f) WeatherType.RAINY else WeatherType.STORM
+                }
+                if (nextWeather != st.weather) {
+                    updatedNotifs.add(0, "Perkiraan Cuaca: berubah menjadi ${nextWeather.label}.")
+                }
+            }
+
+            // Storm/Heavy rain random regional outage event
+            var nextOutageZone = st.activeOutageZone
+            if (nextWeather.rainIntensity > 0.5f && updatedJobs.count { it.isEmergencyOutage && it.status != JobStatus.COMPLETED } == 0) {
+                if (Random.nextFloat() < nextWeather.outageChancePerTick) {
+                    val outageZone = st.unlockedZones.random()
+                    nextOutageZone = outageZone
+                    val affectedCustomer = updatedCustomers.firstOrNull { it.zone == outageZone }
+                    if (affectedCustomer != null) {
+                        val cIdx = updatedCustomers.indexOf(affectedCustomer)
+                        updatedCustomers[cIdx] = affectedCustomer.copy(status = CustomerStatus.OUTAGE, signalQuality = 12)
+                    }
+                    val emergencyJob = JobOrder(
+                        id = nextId("job_out"),
+                        customerId = affectedCustomer?.id ?: nextId("cust_out"),
+                        customerName = affectedCustomer?.name ?: "ODP ${outageZone.displayName}",
+                        zone = outageZone,
+                        houseIndex = affectedCustomer?.houseIndex ?: Random.nextInt(0, 3),
+                        type = JobType.SERVICE_REPAIR,
+                        packageId = affectedCustomer?.packageId ?: "pkg_family",
+                        issueSummary = "DARURAT ${nextWeather.label}: Kabel fiber ODP putus & modem kena lonjakan petir!",
+                        minigameSequence = listOf(
+                            MinigameType.ROUTER_TROUBLESHOOTING,
+                            MinigameType.PCB_DIAGNOSTIC,
+                            MinigameType.COMPONENT_REPLACE,
+                            MinigameType.SOLDERING,
+                            MinigameType.FIBER_MAINTENANCE,
+                            MinigameType.INTERNET_TESTING
+                        ),
+                        requiredRouters = 0,
+                        requiredCables = 1,
+                        requiredConnectors = 2,
+                        rewardFee = 580_000L,
+                        difficulty = 2,
+                        deadlineDay = st.day,
+                        deviceCondition = DeviceCondition.FAULTY_COMPONENT,
+                        locationType = zoneToLocation(outageZone),
+                        isEmergencyOutage = true
+                    )
+                    updatedJobs.add(0, emergencyJob)
+                    updatedNotifs.add(0, "DARURAT OUTAGE: Jaringan ${outageZone.displayName} terputus akibat ${nextWeather.label}!")
+                    postBanner("Darurat ${nextWeather.label}: Gangguan jaringan di ${outageZone.displayName}!")
+                    audioManager.playSfx(SoundEffect.NOTIFICATION)
+                }
+            }
+
+            // Staff progression slowed by harsh weather
+            val weatherEff = nextWeather.efficiencyMultiplier
             for (i in updatedEmployees.indices) {
                 val emp = updatedEmployees[i]
                 val jobId = emp.assignedJobId ?: continue
                 val jIdx = updatedJobs.indexOfFirst { it.id == jobId && it.status != JobStatus.COMPLETED }
                 if (jIdx >= 0) {
                     val job = updatedJobs[jIdx]
-                    val stepProgress = (emp.speed / 100f) * 0.14f * (emp.morale / 85f)
+                    val stepProgress = (emp.speed / 100f) * 0.14f * (emp.morale / 85f) * weatherEff
                     val newProg = (job.progress + stepProgress).coerceAtMost(1f)
                     if (newProg >= 1f) {
                         updatedJobs[jIdx] = job.copy(status = JobStatus.COMPLETED, progress = 1f)
@@ -301,6 +464,9 @@ class GameViewModel(
                         jobsDoneDelta += 1
                         repDelta += 2
                         xpDelta += 35
+                        if (job.isEmergencyOutage && updatedJobs.none { it.isEmergencyOutage && it.status != JobStatus.COMPLETED }) {
+                            nextOutageZone = null
+                        }
                         updatedTx.add(
                             0,
                             TransactionRecord(
@@ -348,7 +514,7 @@ class GameViewModel(
                     jobsCompleted = st.todayJobsCompleted + jobsDoneDelta,
                     jobsPending = updatedJobs.count { it.status != JobStatus.COMPLETED },
                     newComplaints = st.complaints.count { !it.isResolved && it.day == st.day },
-                    avgSatisfaction = st.customers.map { it.satisfaction }.average().takeIf { !it.isNaN() }?.roundToInt() ?: 85,
+                    avgSatisfaction = updatedCustomers.map { it.satisfaction }.average().takeIf { !it.isNaN() }?.roundToInt() ?: 85,
                     serviceRevenue = svcRev,
                     subscriptionRevenue = subRev,
                     stockExpense = stockExp,
@@ -363,6 +529,8 @@ class GameViewModel(
 
             st.copy(
                 minuteOfDay = nextMin.coerceAtMost(23 * 60 + 55),
+                weather = nextWeather,
+                activeOutageZone = nextOutageZone,
                 balance = st.balance + revDelta,
                 companyXp = st.companyXp + xpDelta,
                 todayRevenue = st.todayRevenue + revDelta,
@@ -371,11 +539,175 @@ class GameViewModel(
                 reputation = (st.reputation + repDelta).coerceIn(0, 100),
                 employees = updatedEmployees,
                 jobs = updatedJobs,
+                customers = updatedCustomers,
                 transactions = updatedTx.take(45),
+                notifications = updatedNotifs.take(16),
                 showEndOfDayReport = triggerClosing || triggerOvertimeEnd,
                 lastClosingSummary = summary
             )
         }
+    }
+
+    private fun tickNpcCustomerAgents() {
+        val hw = _gameState.value.officeLevel.halfWidth
+        val doorX = -hw + 0.05f
+        val doorZ = 0.20f
+        var doorNeedsOpen = false
+
+        val list = _npcAgents.value.toMutableList()
+        val visitorNames = listOf("Mas Dimas", "Ibu Rani", "Pak Wahyu", "Mbak Sinta", "Bang Agus", "Ibu Dewi", "Mas Tegar")
+
+        // Spawn arriving customer occasionally if fewer than 3 inside
+        if (list.size < 3 && _gameState.value.minuteOfDay < 16 * 60 + 40 && Random.nextFloat() < 0.22f) {
+            val vName = visitorNames.random()
+            val isFem = vName.startsWith("Ibu") || vName.startsWith("Mbak")
+            val amt = listOf(185_000L, 250_000L, 295_000L).random()
+            list += NpcCustomerAgent(
+                id = nextId("npc"),
+                name = vName,
+                isFemale = isFem,
+                shirtIndex = Random.nextInt(0, 5),
+                hairIndex = Random.nextInt(0, 3),
+                state = NpcState.ARRIVING,
+                x = -hw - 1.35f,
+                z = doorZ,
+                yaw = 90f,
+                carryingRouter = Random.nextFloat() < 0.55f,
+                paymentMethod = if (Random.nextFloat() < 0.55f) PaymentMethod.QRIS else PaymentMethod.CASH,
+                amountDue = amt,
+                intentRepair = Random.nextFloat() < 0.5f
+            )
+        }
+
+        val iterator = list.listIterator()
+        while (iterator.hasNext()) {
+            val npc = iterator.next()
+            when (npc.state) {
+                NpcState.ARRIVING -> {
+                    val nx = (npc.x + 0.48f).coerceAtMost(doorX - 0.15f)
+                    if (nx >= doorX - 0.35f) {
+                        doorNeedsOpen = true
+                        audioManager.playSfx(SoundEffect.DOOR_CHIME)
+                        setTransientCameraFocus(CameraFocusMode.DOOR, 1800L)
+                        iterator.set(npc.copy(x = doorX + 0.10f, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, state = NpcState.ENTERING))
+                    } else {
+                        iterator.set(npc.copy(x = nx, yaw = 90f, walkPhase = npc.walkPhase + 1.4f))
+                    }
+                }
+                NpcState.ENTERING -> {
+                    doorNeedsOpen = true
+                    val nextX = npc.x + 0.52f
+                    if (nextX >= -hw + 1.25f) {
+                        val counterFree = list.none { it.id != npc.id && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }
+                        if (counterFree) {
+                            iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0))
+                        } else {
+                            iterator.set(npc.copy(x = -2.42f, z = 2.45f, yaw = 90f, state = NpcState.WAITING, waitTicks = 0))
+                        }
+                    } else {
+                        iterator.set(npc.copy(x = nextX, z = 0.45f, yaw = 75f, walkPhase = npc.walkPhase + 1.4f))
+                    }
+                }
+                NpcState.WAITING -> {
+                    val counterFree = list.none { it.id != npc.id && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }
+                    if (counterFree && npc.waitTicks >= 2) {
+                        iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0))
+                    } else {
+                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1))
+                    }
+                }
+                NpcState.INTERACTING -> {
+                    if (npc.waitTicks == 1) {
+                        val line = if (npc.intentRepair) {
+                            "Permisi Mas Derrex, saya ${npc.name}, mau servis router ini & bayar tagihan."
+                        } else {
+                            "Halo kasir Nayrex! Saya ${npc.name}, mau bayar langganan WiFi bulan ini."
+                        }
+                        postBanner("${npc.name} di Konter Kasir: $line")
+                    }
+                    if (npc.waitTicks >= 4) {
+                        iterator.set(npc.copy(state = NpcState.TRANSACTION, waitTicks = 0))
+                    } else {
+                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1))
+                    }
+                }
+                NpcState.TRANSACTION -> {
+                    if (npc.waitTicks == 0) {
+                        audioManager.playSfx(SoundEffect.CASH_REGISTER)
+                        audioManager.playSfx(SoundEffect.PRINTER_RECEIPT)
+                        val payAmt = npc.amountDue
+                        _gameState.update { st ->
+                            val nextBal = st.balance + payAmt
+                            val tx = TransactionRecord(
+                                id = nextId("tx_npc"),
+                                txCode = "KSR-${st.day}-${Random.nextInt(1000, 9999)}",
+                                customerId = npc.id,
+                                customerName = npc.name,
+                                packageName = if (npc.intentRepair) "Servis Ringan Konter" else "Bayar Tagihan Konter",
+                                amount = payAmt,
+                                method = npc.paymentMethod,
+                                day = st.day,
+                                timeLabel = st.timeFormatted,
+                                dateLabel = st.dateFormatted,
+                                status = "Lunas (${npc.paymentMethod.label})",
+                                isVerified = true,
+                                isExpense = false,
+                                runningBalance = nextBal
+                            )
+                            st.copy(
+                                balance = nextBal,
+                                todayRevenue = st.todayRevenue + payAmt,
+                                monthlyRevenue = st.monthlyRevenue + payAmt,
+                                todayJobsCompleted = st.todayJobsCompleted + 1,
+                                transactions = listOf(tx) + st.transactions.take(44),
+                                notifications = listOf("${npc.name} bayar ${npc.paymentMethod.label} ${formatRupiah(payAmt)} di kasir!") + st.notifications.take(15)
+                            )
+                        }
+                    }
+                    if (npc.waitTicks >= 2) {
+                        iterator.set(npc.copy(state = NpcState.LEAVING, carryingRouter = false, yaw = 270f, waitTicks = 0))
+                    } else {
+                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1))
+                    }
+                }
+                NpcState.LEAVING -> {
+                    val nx = npc.x - 0.55f
+                    if (nx <= doorX + 0.65f && nx >= doorX - 0.65f) {
+                        doorNeedsOpen = true
+                    }
+                    if (nx < -hw - 1.45f) {
+                        iterator.remove()
+                    } else {
+                        iterator.set(npc.copy(x = nx, z = doorZ, yaw = 270f, walkPhase = npc.walkPhase + 1.5f))
+                    }
+                }
+            }
+        }
+        _npcAgents.value = list
+        _doorOpenAngle.value = if (doorNeedsOpen) 82f else 0f
+    }
+
+    fun setTransientCameraFocus(mode: CameraFocusMode, durationMs: Long = 2200L) {
+        _cameraFocusMode.value = mode
+        if (mode != CameraFocusMode.DEFAULT && durationMs > 0L) {
+            viewModelScope.launch {
+                delay(durationMs)
+                if (_cameraFocusMode.value == mode) {
+                    _cameraFocusMode.value = CameraFocusMode.DEFAULT
+                }
+            }
+        }
+    }
+
+    fun updateRepairWorkState(transform: (RepairWorkState) -> RepairWorkState) {
+        _repairWorkState.update(transform)
+    }
+
+    private fun zoneToLocation(zone: ServiceZone): FieldLocationType = when (zone) {
+        ServiceZone.PERKAMPUNGAN -> if (Random.nextFloat() < 0.5f) FieldLocationType.SIMPLE_HOUSE else FieldLocationType.WARUNG_SHOP
+        ServiceZone.PERUMAHAN -> if (Random.nextFloat() < 0.6f) FieldLocationType.MODERN_HOUSE else FieldLocationType.SIMPLE_HOUSE
+        ServiceZone.PERTOKOAN -> if (Random.nextFloat() < 0.5f) FieldLocationType.WARUNG_SHOP else FieldLocationType.CAFE_MINIMARKET
+        ServiceZone.KAWASAN_BISNIS -> if (Random.nextFloat() < 0.5f) FieldLocationType.SMALL_OFFICE else FieldLocationType.CAFE_MINIMARKET
     }
 
     fun setSimSpeed(speed: Int) {
@@ -755,6 +1087,11 @@ class GameViewModel(
         _repairSignalQuality.value = 0.42f
         _repairCoverOpen.value = false
         _repairLedFault.value = true
+        _repairWorkState.value = RepairWorkState(
+            activeTool = WorkbenchTool.OBENG,
+            dustCleaned = job.deviceCondition != DeviceCondition.DIRTY && job.deviceCondition != DeviceCondition.FAULTY_COMPONENT
+        )
+        _cameraFocusMode.value = CameraFocusMode.WORKBENCH
         _sceneMode.value = GameSceneMode.REPAIR_3D
     }
 
@@ -786,7 +1123,12 @@ class GameViewModel(
     fun exitRepairWithoutPenalty() {
         _fieldSession.value = null
         _activePose.value = "idle"
+        _cameraFocusMode.value = CameraFocusMode.DEFAULT
         _sceneMode.value = GameSceneMode.OFFICE_25D
+    }
+
+    fun playWorkshopSfx(effect: SoundEffect) {
+        audioManager.playSfx(effect)
     }
 
     fun onArrivedAtCustomerHouse() {
@@ -816,6 +1158,8 @@ class GameViewModel(
         _repairSignalQuality.value = 0.42f
         _repairCoverOpen.value = false
         _repairLedFault.value = true
+        _repairWorkState.value = RepairWorkState(activeTool = WorkbenchTool.OBENG)
+        _cameraFocusMode.value = CameraFocusMode.WORKBENCH
         _activePose.value = "repairing"
         _sceneMode.value = GameSceneMode.REPAIR_3D
     }
@@ -1022,6 +1366,7 @@ class GameViewModel(
 
         _fieldSession.value = null
         _activePose.value = "idle"
+        _cameraFocusMode.value = CameraFocusMode.DEFAULT
         _sceneMode.value = GameSceneMode.OFFICE_25D
         if (_tutorialStep.value == TutorialStep.STEP_5_FIRST_SERVICE) {
             setTutorialStep(TutorialStep.STEP_6_PAYMENT)
@@ -1191,9 +1536,21 @@ class GameViewModel(
             val newOrders = mutableListOf<JobOrder>()
             val orderCount = 1 + (st.reputation / 35)
             for (k in 0 until orderCount) {
-                val isRepair = k == 1 && updatedCustomers.isNotEmpty()
+                val isRepair = (k == 1 || Random.nextFloat() < 0.45f) && updatedCustomers.isNotEmpty()
                 if (isRepair) {
                     val targetC = updatedCustomers.random()
+                    val cond = listOf(
+                        DeviceCondition.DIRTY,
+                        DeviceCondition.BROKEN_CONNECTOR,
+                        DeviceCondition.FAULTY_COMPONENT,
+                        DeviceCondition.LOOSE_CABLE
+                    ).random()
+                    val seq = when (cond) {
+                        DeviceCondition.DIRTY -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.CLEANING_DUST, MinigameType.INTERNET_TESTING)
+                        DeviceCondition.BROKEN_CONNECTOR -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.CONNECTOR_CRIMP, MinigameType.CABLE_TEST, MinigameType.INTERNET_TESTING)
+                        DeviceCondition.FAULTY_COMPONENT -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.PCB_DIAGNOSTIC, MinigameType.COMPONENT_REPLACE, MinigameType.SOLDERING, MinigameType.INTERNET_TESTING)
+                        else -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.FIBER_MAINTENANCE, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING)
+                    }
                     newOrders.add(
                         JobOrder(
                             id = nextId("job_${nextDay}_$k"),
@@ -1203,14 +1560,16 @@ class GameViewModel(
                             houseIndex = targetC.houseIndex,
                             type = JobType.SERVICE_REPAIR,
                             packageId = targetC.packageId,
-                            issueSummary = listOf("Router tidak menyala (LOS merah).", "Kabel fiber terputus terkena angin.", "Sinyal melemah & pelanggan komplain.").random(),
-                            minigameSequence = listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.DEVICE_DIAGNOSIS, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING),
+                            issueSummary = cond.repairNote,
+                            minigameSequence = seq,
                             requiredRouters = 0,
                             requiredCables = 1,
                             requiredConnectors = 1,
-                            rewardFee = 260_000L + st.officeLevel.level * 40_000L,
+                            rewardFee = 280_000L + st.officeLevel.level * 45_000L,
                             difficulty = st.officeLevel.level,
-                            deadlineDay = nextDay + 2
+                            deadlineDay = nextDay + 2,
+                            deviceCondition = cond,
+                            locationType = zoneToLocation(targetC.zone)
                         )
                     )
                 } else {
@@ -1225,7 +1584,7 @@ class GameViewModel(
                             type = JobType.NEW_INSTALL,
                             packageId = pkg.id,
                             issueSummary = "Pemasangan baru ${pkg.name} di ${activeZone.displayName}.",
-                            minigameSequence = listOf(MinigameType.ROUTER_ASSEMBLY, MinigameType.CABLE_CONNECTION, MinigameType.NETWORK_CONFIG, MinigameType.INTERNET_TESTING),
+                            minigameSequence = listOf(MinigameType.ROUTER_ASSEMBLY, MinigameType.CONNECTOR_CRIMP, MinigameType.CABLE_CONNECTION, MinigameType.NETWORK_CONFIG, MinigameType.INTERNET_TESTING),
                             requiredRouters = 1,
                             requiredCables = 1,
                             requiredConnectors = 2,
@@ -1233,7 +1592,9 @@ class GameViewModel(
                             difficulty = activeZone.ordinal + 1,
                             deadlineDay = nextDay + 2,
                             customInstallFee = pkg.installFee,
-                            customMonthlyFee = pkg.monthlyPrice
+                            customMonthlyFee = pkg.monthlyPrice,
+                            deviceCondition = DeviceCondition.NORMAL,
+                            locationType = zoneToLocation(activeZone)
                         )
                     )
                 }
@@ -1804,7 +2165,10 @@ class GameViewModel(
         CrashGuard.recordBreadcrumb("buka ${modal.name}")
         if (modal == ActiveModal.SMARTPHONE) onTutorialObjectTapped("REXME")
         if (modal == ActiveModal.COMPUTER_OS) onTutorialObjectTapped("PC")
-        if (modal == ActiveModal.CASHIER) onTutorialObjectTapped("CASHIER")
+        if (modal == ActiveModal.CASHIER) {
+            onTutorialObjectTapped("CASHIER")
+            _cameraFocusMode.value = CameraFocusMode.CASHIER
+        }
         if (modal == ActiveModal.UPGRADE_BOARD) onTutorialObjectTapped("UPGRADE")
         _activePose.value = when (modal) {
             ActiveModal.COMPUTER_OS -> "typing"
@@ -1818,6 +2182,7 @@ class GameViewModel(
     fun closeModal() {
         CrashGuard.recordBreadcrumb("tutup ${_activeModal.value.name}")
         _activePose.value = "idle"
+        _cameraFocusMode.value = CameraFocusMode.DEFAULT
         _activeModal.value = ActiveModal.NONE
     }
 

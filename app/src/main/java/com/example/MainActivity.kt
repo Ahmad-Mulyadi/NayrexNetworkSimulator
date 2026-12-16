@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.NayrexAiService
 import com.example.audio.VoiceAndAudioManager
+import com.example.data.CrashGuard
 import com.example.data.SaveRepository
 import com.example.firebase.configureAppCheck
 import com.example.ui.NayrexGameRoot
@@ -28,6 +29,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashGuard.install(applicationContext)
         // STEP 1: Mandatory App Check configuration before Compose UI or ViewModels
         configureAppCheck(this, intent)
 

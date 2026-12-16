@@ -20,23 +20,34 @@ enum class TexId {
     ASPHALT,
     SCREEN_GLOW,
     FABRIC_WEAVE,
-    BRUSHED_METAL
+    BRUSHED_METAL,
+    CARDBOARD_BOX,
+    RUBBER_CABLE,
+    PLASTIC_ROUGH,
+    SKIN_TONE,
+    DECALS_ISP
 }
 
 class TextureLibrary {
     private val texHandles = IntArray(TexId.entries.size)
 
-    fun initAll() {
-        upload(TexId.FLOOR_TILE, createFloorTileBitmap())
-        upload(TexId.WOOD_WARM, createWoodBitmap())
-        upload(TexId.BRICK_WALL, createBrickBitmap())
-        upload(TexId.ESD_MAT, createEsdMatBitmap())
-        upload(TexId.PCB_BOARD, createPcbBitmap())
-        upload(TexId.SERVER_RACK, createServerRackBitmap())
-        upload(TexId.ASPHALT, createAsphaltBitmap())
-        upload(TexId.SCREEN_GLOW, createScreenGlowBitmap())
-        upload(TexId.FABRIC_WEAVE, createFabricBitmap())
-        upload(TexId.BRUSHED_METAL, createBrushedMetalBitmap())
+    fun initAll(hiResScale: Int = 2) {
+        val res = if (hiResScale >= 2) 512 else 256
+        upload(TexId.FLOOR_TILE, createFloorTileBitmap(res))
+        upload(TexId.WOOD_WARM, createWoodBitmap(res))
+        upload(TexId.BRICK_WALL, createBrickBitmap(res))
+        upload(TexId.ESD_MAT, createEsdMatBitmap(res))
+        upload(TexId.PCB_BOARD, createPcbBitmap(res))
+        upload(TexId.SERVER_RACK, createServerRackBitmap(res))
+        upload(TexId.ASPHALT, createAsphaltBitmap(res))
+        upload(TexId.SCREEN_GLOW, createScreenGlowBitmap(res))
+        upload(TexId.FABRIC_WEAVE, createFabricBitmap(res / 2))
+        upload(TexId.BRUSHED_METAL, createBrushedMetalBitmap(res / 2))
+        upload(TexId.CARDBOARD_BOX, createCardboardBitmap(res))
+        upload(TexId.RUBBER_CABLE, createRubberCableBitmap(res / 2))
+        upload(TexId.PLASTIC_ROUGH, createRoughPlasticBitmap(res / 2))
+        upload(TexId.SKIN_TONE, createSkinToneBitmap(res / 2))
+        upload(TexId.DECALS_ISP, createIspDecalBitmap(res))
     }
 
     fun getHandle(id: TexId): Int = texHandles[id.ordinal]
@@ -56,140 +67,173 @@ class TextureLibrary {
         texHandles[id.ordinal] = handle
     }
 
-    private fun createFloorTileBitmap(): Bitmap {
-        val s = 256
+    private fun createFloorTileBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(224, 228, 232))
+        c.drawColor(Color.rgb(218, 222, 226))
         val paint = Paint()
         val rnd = Random(42)
-        for (i in 0 until 240) {
-            val shade = rnd.nextInt(212, 238)
+        // Subtle workshop tile speckles & minor scuff marks
+        for (i in 0 until s * 3) {
+            val shade = rnd.nextInt(198, 236)
             paint.color = Color.rgb(shade, shade + 2, shade + 4)
-            c.drawRect(rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), paint)
+            val rx = rnd.nextInt(s).toFloat()
+            val ry = rnd.nextInt(s).toFloat()
+            val sz = rnd.nextInt(3, 14).toFloat()
+            c.drawRect(rx, ry, rx + sz, ry + sz * 0.7f, paint)
         }
-        paint.color = Color.rgb(184, 190, 198)
-        paint.strokeWidth = 3f
-        for (g in listOf(0f, 128f)) {
+        // Subtle wear marks
+        paint.color = Color.argb(26, 75, 82, 92)
+        paint.strokeWidth = (s / 90f).coerceAtLeast(2f)
+        for (i in 0 until 18) {
+            val sx = rnd.nextInt(s).toFloat()
+            val sy = rnd.nextInt(s).toFloat()
+            c.drawLine(sx, sy, sx + rnd.nextInt(-25, 25), sy + rnd.nextInt(-18, 18), paint)
+        }
+        // Grout lines
+        paint.color = Color.rgb(162, 168, 178)
+        paint.strokeWidth = (s / 70f).coerceAtLeast(3f)
+        val half = s / 2f
+        for (g in listOf(0f, half)) {
             c.drawLine(g, 0f, g, s.toFloat(), paint)
             c.drawLine(0f, g, s.toFloat(), g, paint)
         }
         return bmp
     }
 
-    private fun createWoodBitmap(): Bitmap {
-        val s = 256
+    private fun createWoodBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(218, 186, 148))
+        c.drawColor(Color.rgb(214, 178, 138))
         val p = Paint()
-        for (y in 0 until s step 3) {
-            val wave = (sin(y * 0.14) * 14).toInt()
-            val v = (205 + wave).coerceIn(160, 240)
-            p.color = Color.rgb(v, (v * 0.82f).toInt(), (v * 0.62f).toInt())
+        for (y in 0 until s step 2) {
+            val wave = (sin(y * 0.09) * 14 + sin(y * 0.27) * 6).toInt()
+            val v = (202 + wave).coerceIn(155, 240)
+            p.color = Color.rgb(v, (v * 0.80f).toInt(), (v * 0.58f).toInt())
             p.strokeWidth = 2.5f
-            c.drawLine(0f, y.toFloat(), s.toFloat(), (y + wave * 0.35f), p)
+            c.drawLine(0f, y.toFloat(), s.toFloat(), (y + wave * 0.30f), p)
         }
-        p.color = Color.argb(40, 95, 58, 28)
-        p.strokeWidth = 2f
-        c.drawLine(0f, 128f, s.toFloat(), 128f, p)
+        // Plank joints & wood knots
+        p.color = Color.argb(55, 88, 52, 24)
+        p.strokeWidth = (s / 120f).coerceAtLeast(2f)
+        c.drawLine(0f, s * 0.25f, s.toFloat(), s * 0.25f, p)
+        c.drawLine(0f, s * 0.50f, s.toFloat(), s * 0.50f, p)
+        c.drawLine(0f, s * 0.75f, s.toFloat(), s * 0.75f, p)
+        p.style = Paint.Style.STROKE
+        c.drawOval(s * 0.62f, s * 0.34f, s * 0.72f, s * 0.40f, p)
         return bmp
     }
 
-    private fun createBrickBitmap(): Bitmap {
-        val s = 256
+    private fun createBrickBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(198, 194, 188)) // mortar
+        c.drawColor(Color.rgb(186, 180, 172)) // mortar
         val p = Paint()
-        val rows = 8
-        val cols = 4
+        val rows = 10
+        val cols = 5
         val rh = s / rows
         val cw = s / cols
         val rnd = Random(77)
         for (r in 0 until rows) {
             val offset = if (r % 2 == 1) cw / 2 else 0
             for (col in -1..cols) {
-                val base = rnd.nextInt(196, 232)
-                p.color = Color.rgb(base, (base * 0.56f).toInt(), (base * 0.44f).toInt())
+                val base = rnd.nextInt(184, 228)
+                p.color = Color.rgb(base, (base * 0.52f).toInt(), (base * 0.40f).toInt())
                 val left = col * cw + offset + 3f
                 val top = r * rh + 3f
                 c.drawRect(left, top, left + cw - 6f, top + rh - 6f, p)
+                // Weathered brick highlight
+                p.color = Color.argb(30, 255, 220, 190)
+                c.drawRect(left + 2f, top + 2f, left + cw - 10f, top + 6f, p)
             }
         }
         return bmp
     }
 
-    private fun createEsdMatBitmap(): Bitmap {
-        val s = 256
+    private fun createEsdMatBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(42, 168, 108))
+        c.drawColor(Color.rgb(34, 152, 98))
         val p = Paint().apply {
-            color = Color.argb(85, 195, 255, 222)
-            strokeWidth = 2f
+            color = Color.argb(95, 195, 255, 222)
+            strokeWidth = (s / 140f).coerceAtLeast(2f)
         }
-        for (i in 0 until s step 32) {
+        val step = s / 8
+        for (i in 0 until s step step) {
             c.drawLine(i.toFloat(), 0f, i.toFloat(), s.toFloat(), p)
             c.drawLine(0f, i.toFloat(), s.toFloat(), i.toFloat(), p)
         }
+        // Subtle ESD snap button & metric ruler markings
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 4f
-        c.drawRect(8f, 8f, s - 8f, s - 8f, p)
+        p.strokeWidth = (s / 70f).coerceAtLeast(3f)
+        c.drawRect(10f, 10f, s - 10f, s - 10f, p)
+        p.style = Paint.Style.FILL
+        p.color = Color.rgb(218, 226, 232)
+        c.drawCircle(s * 0.10f, s * 0.12f, s * 0.032f, p)
         return bmp
     }
 
-    private fun createPcbBitmap(): Bitmap {
-        val s = 256
+    private fun createPcbBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(18, 108, 56))
+        c.drawColor(Color.rgb(14, 98, 52))
         val trace = Paint().apply {
-            color = Color.rgb(46, 175, 96)
-            strokeWidth = 3f
+            color = Color.rgb(44, 178, 96)
+            strokeWidth = (s / 96f).coerceAtLeast(2.5f)
         }
-        val gold = Paint().apply {
-            color = Color.rgb(235, 196, 72)
+        val fineTrace = Paint().apply {
+            color = Color.rgb(36, 154, 82)
+            strokeWidth = (s / 180f).coerceAtLeast(1.5f)
         }
-        for (i in 24 until s step 28) {
-            c.drawLine(i.toFloat(), 12f, i.toFloat(), s - 12f, trace)
-            c.drawLine(12f, i.toFloat(), s - 12f, i.toFloat(), trace)
-            c.drawCircle(i.toFloat(), i.toFloat(), 4f, gold)
+        val gold = Paint().apply { color = Color.rgb(238, 198, 72) }
+        val step = s / 10
+        for (i in step until s step step) {
+            c.drawLine(i.toFloat(), 14f, i.toFloat(), s - 14f, trace)
+            c.drawLine(14f, i.toFloat(), s - 14f, i.toFloat(), trace)
+            c.drawLine(i + step * 0.4f, 18f, i + step * 0.4f, s - 18f, fineTrace)
+            c.drawCircle(i.toFloat(), i.toFloat(), (s / 64f).coerceAtLeast(3f), gold)
         }
-        c.drawRect(84f, 84f, 172f, 172f, Paint().apply { color = Color.rgb(26, 30, 38) })
+        // Central SoC pad footprint + silkscreen border
+        val box = Paint().apply { color = Color.rgb(24, 28, 36) }
+        c.drawRect(s * 0.32f, s * 0.32f, s * 0.68f, s * 0.68f, box)
+        val silk = Paint().apply {
+            color = Color.rgb(228, 240, 232)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+        }
+        c.drawRect(s * 0.29f, s * 0.29f, s * 0.71f, s * 0.71f, silk)
         return bmp
     }
 
-    private fun createServerRackBitmap(): Bitmap {
-        val s = 256
+    private fun createServerRackBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(34, 42, 54))
+        c.drawColor(Color.rgb(30, 38, 50))
         val p = Paint()
-        for (y in 8 until s step 32) {
+        val unitH = s / 8
+        for (y in 8 until s step unitH) {
             p.color = Color.rgb(48, 58, 72)
-            c.drawRect(14f, y.toFloat(), s - 14f, (y + 24).toFloat(), p)
-            p.color = Color.rgb(24, 28, 36)
-            for (vx in 24 until 160 step 14) {
-                c.drawRect(vx.toFloat(), (y + 6).toFloat(), (vx + 8).toFloat(), (y + 18).toFloat(), p)
+            c.drawRect(16f, y.toFloat(), s - 16f, (y + unitH * 0.76f), p)
+            p.color = Color.rgb(20, 24, 32)
+            for (vx in (s / 10) until (s * 65 / 100) step (s / 18)) {
+                c.drawRect(vx.toFloat(), y + unitH * 0.2f, vx + s / 32f, y + unitH * 0.56f, p)
             }
-            p.color = Color.rgb(24, 224, 170)
-            c.drawCircle(212f, (y + 12).toFloat(), 4f, p)
+            p.color = Color.rgb(24, 228, 172)
+            c.drawCircle(s * 0.80f, y + unitH * 0.38f, s / 64f, p)
             p.color = Color.rgb(56, 189, 248)
-            c.drawCircle(228f, (y + 12).toFloat(), 4f, p)
+            c.drawCircle(s * 0.86f, y + unitH * 0.38f, s / 64f, p)
         }
         return bmp
     }
 
-    private fun createAsphaltBitmap(): Bitmap {
-        val s = 256
+    private fun createAsphaltBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(58, 63, 72))
+        c.drawColor(Color.rgb(56, 62, 70))
         val p = Paint()
         val rnd = Random(101)
-        for (i in 0 until 750) {
-            val shade = rnd.nextInt(42, 82)
+        for (i in 0 until s * 6) {
+            val shade = rnd.nextInt(38, 86)
             p.color = Color.rgb(shade, shade + 2, shade + 6)
             val x = rnd.nextInt(s).toFloat()
             val y = rnd.nextInt(s).toFloat()
@@ -198,53 +242,137 @@ class TextureLibrary {
         return bmp
     }
 
-    private fun createScreenGlowBitmap(): Bitmap {
-        val s = 256
+    private fun createScreenGlowBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(16, 42, 74))
+        c.drawColor(Color.rgb(14, 34, 62))
         val p = Paint()
-        p.color = Color.rgb(28, 128, 198)
-        c.drawRect(0f, 0f, s.toFloat(), 30f, p)
+        p.color = Color.rgb(24, 132, 206)
+        c.drawRect(0f, 0f, s.toFloat(), s * 0.12f, p)
         p.color = Color.rgb(56, 189, 248)
-        c.drawRect(18f, 48f, 118f, 118f, p)
+        c.drawRect(s * 0.07f, s * 0.18f, s * 0.46f, s * 0.46f, p)
         p.color = Color.rgb(34, 197, 94)
-        c.drawRect(136f, 48f, 238f, 118f, p)
-        p.color = Color.rgb(220, 238, 255)
-        for (y in 138 until 226 step 22) {
-            c.drawRect(18f, y.toFloat(), 238f, (y + 12).toFloat(), p)
+        c.drawRect(s * 0.53f, s * 0.18f, s * 0.93f, s * 0.46f, p)
+        p.color = Color.rgb(210, 235, 255)
+        for (y in (s * 54 / 100) until (s * 90 / 100) step (s / 11)) {
+            c.drawRect(s * 0.07f, y.toFloat(), s * 0.93f, y + s * 0.045f, p)
         }
         return bmp
     }
 
-    private fun createFabricBitmap(): Bitmap {
-        val s = 128
+    private fun createFabricBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(228, 232, 236))
+        c.drawColor(Color.rgb(224, 228, 234))
         val p = Paint()
         for (y in 0 until s step 4) {
             for (x in 0 until s step 4) {
                 val dark = ((x + y) / 4) % 2 == 0
-                p.color = if (dark) Color.rgb(208, 214, 222) else Color.rgb(238, 240, 244)
+                p.color = if (dark) Color.rgb(204, 210, 220) else Color.rgb(236, 238, 244)
                 c.drawRect(x.toFloat(), y.toFloat(), (x + 4).toFloat(), (y + 4).toFloat(), p)
             }
         }
         return bmp
     }
 
-    private fun createBrushedMetalBitmap(): Bitmap {
-        val s = 128
+    private fun createBrushedMetalBitmap(s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(200, 206, 214))
+        c.drawColor(Color.rgb(198, 204, 212))
         val p = Paint()
         val rnd = Random(9)
         for (y in 0 until s step 2) {
-            val v = rnd.nextInt(185, 225)
+            val v = rnd.nextInt(182, 228)
             p.color = Color.rgb(v, v + 2, v + 5)
             c.drawLine(0f, y.toFloat(), s.toFloat(), y.toFloat(), p)
         }
+        return bmp
+    }
+
+    private fun createCardboardBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(194, 152, 102))
+        val p = Paint()
+        val rnd = Random(303)
+        // Corrugated paper fiber flecks
+        for (i in 0 until s * 4) {
+            val shade = rnd.nextInt(168, 212)
+            p.color = Color.rgb(shade, (shade * 0.78f).toInt(), (shade * 0.52f).toInt())
+            c.drawLine(rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), p)
+        }
+        // Packing tape strip & ISP barcode label
+        p.color = Color.rgb(225, 198, 138)
+        c.drawRect(s * 0.42f, 0f, s * 0.58f, s.toFloat(), p)
+        p.color = Color.rgb(245, 247, 250)
+        c.drawRect(s * 0.14f, s * 0.56f, s * 0.42f, s * 0.80f, p)
+        p.color = Color.rgb(28, 34, 42)
+        for (bx in (s * 17 / 100) until (s * 39 / 100) step (s / 40).coerceAtLeast(3)) {
+            c.drawRect(bx.toFloat(), s * 0.62f, bx + 2f, s * 0.75f, p)
+        }
+        return bmp
+    }
+
+    private fun createRubberCableBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(210, 214, 220))
+        val p = Paint().apply { strokeWidth = 3f }
+        for (i in -s until s * 2 step 12) {
+            p.color = Color.rgb(185, 190, 198)
+            c.drawLine(i.toFloat(), 0f, (i + s).toFloat(), s.toFloat(), p)
+            p.color = Color.rgb(232, 236, 242)
+            c.drawLine(i.toFloat(), s.toFloat(), (i + s).toFloat(), 0f, p)
+        }
+        return bmp
+    }
+
+    private fun createRoughPlasticBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(218, 222, 228))
+        val p = Paint()
+        val rnd = Random(515)
+        for (i in 0 until s * 5) {
+            val v = rnd.nextInt(198, 240)
+            p.color = Color.rgb(v, v, v + 3)
+            val x = rnd.nextInt(s).toFloat()
+            val y = rnd.nextInt(s).toFloat()
+            c.drawRect(x, y, x + 2f, y + 2f, p)
+        }
+        return bmp
+    }
+
+    private fun createSkinToneBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(236, 206, 186))
+        val p = Paint()
+        val rnd = Random(616)
+        for (i in 0 until s * 3) {
+            val r = rnd.nextInt(224, 246)
+            p.color = Color.rgb(r, (r * 0.85f).toInt(), (r * 0.76f).toInt())
+            val x = rnd.nextInt(s).toFloat()
+            val y = rnd.nextInt(s).toFloat()
+            c.drawRect(x, y, x + 3f, y + 3f, p)
+        }
+        return bmp
+    }
+
+    private fun createIspDecalBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(18, 34, 62))
+        val p = Paint()
+        // Cyan ISP header banner + signal arc motif + pricing rows
+        p.color = Color.rgb(14, 165, 233)
+        c.drawRect(0f, 0f, s.toFloat(), s * 0.24f, p)
+        p.color = Color.rgb(245, 158, 11)
+        c.drawRect(s * 0.10f, s * 0.34f, s * 0.90f, s * 0.48f, p)
+        p.color = Color.rgb(236, 244, 255)
+        c.drawRect(s * 0.10f, s * 0.56f, s * 0.90f, s * 0.70f, p)
+        p.color = Color.rgb(16, 185, 129)
+        c.drawRect(s * 0.10f, s * 0.76f, s * 0.90f, s * 0.90f, p)
         return bmp
     }
 }
