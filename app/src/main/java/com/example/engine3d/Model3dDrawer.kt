@@ -138,6 +138,22 @@ class GlShaderProgram {
         MeshLibrary.unitSphere
         MeshLibrary.unitCapsule
         MeshLibrary.unitRoundedBox
+        MeshLibrary.meshScrewPhillips
+        MeshLibrary.meshScrewFlat
+        MeshLibrary.meshScrewThread
+        MeshLibrary.meshCapacitorRadial
+        MeshLibrary.meshResistorAxial
+        MeshLibrary.meshIcPackage
+        MeshLibrary.meshConnectorJst
+        MeshLibrary.meshRouterSculptedShell
+        MeshLibrary.meshMultimeterBody
+        MeshLibrary.meshScrewdriverGrip
+        MeshLibrary.meshHumanHead
+        MeshLibrary.meshHumanTorso
+        MeshLibrary.meshLimbTapered
+        MeshLibrary.meshShoeSculpted
+        MeshLibrary.meshPalmAnatomical
+        MeshLibrary.meshFingerPhalanx
         textures.initAll(hiResScale)
     }
 
@@ -302,8 +318,9 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitBeveledBox, -hw + 1.4f, 2.52f, -hd + 0.18f, 1.18f, 0.28f, 0.24f, 0f, 0.94f, 0.95f, 0.96f, tex = TexId.PLASTIC_ROUGH, roughness = 0.42f)
         // Whiteboard / Tech Shift Schedule
         shader.drawMesh(MeshLibrary.unitBeveledBox, -1.1f, 1.85f, -hd + 0.12f, 1.65f, 0.92f, 0.06f, 0f, 0.92f, 0.94f, 0.96f, tex = TexId.DECALS_ISP, roughness = 0.35f)
-        // ISP Promotional Posters on Brick Wall
-        shader.drawMesh(MeshLibrary.unitCube, 1.25f, 2.10f, -hd + 0.11f, 0.64f, 0.82f, 0.03f, 0f, 0.95f, 0.95f, 0.95f, tex = TexId.DECALS_ISP, roughness = 0.5f)
+        // ISP Promotional Posters & Fiber Certificate on Brick Wall
+        shader.drawMesh(MeshLibrary.unitCube, 1.25f, 2.10f, -hd + 0.11f, 0.64f, 0.82f, 0.03f, 0f, 0.96f, 0.96f, 0.96f, tex = TexId.WORKSHOP_POSTER, roughness = 0.5f)
+        shader.drawMesh(MeshLibrary.unitCube, 2.05f, 2.12f, -hd + 0.11f, 0.62f, 0.46f, 0.03f, 0f, 0.96f, 0.96f, 0.96f, tex = TexId.CERTIFICATE_WALL, roughness = 0.45f)
         // Analog Wall Clock with moving hand
         shader.drawMesh(MeshLibrary.unitCylinder, hw - 0.55f, 2.36f, -hd + 0.12f, 0.42f, 0.05f, 0.42f, 0f, 0.95f, 0.96f, 0.98f, rotX = 90f, roughness = 0.35f)
         shader.drawMesh(MeshLibrary.unitCube, hw - 0.55f, 2.36f, -hd + 0.16f, 0.03f, 0.15f, 0.02f, 0f, 0.12f, 0.14f, 0.18f, rotZ = (animTime * 24f) % 360f)
@@ -487,11 +504,57 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 2.18f, z, 2.2f, 0.38f, 0.08f, rot, 0.05f, 0.78f, 1.0f, 1f, 0.75f)
                 shader.drawMesh(MeshLibrary.unitCube, x, 1.92f, z, 1.6f, 0.12f, 0.06f, rot, 0.96f, 0.78f, 0.20f, 1f, 0.55f)
             }
+            FurnitureType.WALL_CLOCK -> {
+                shader.drawMesh(MeshLibrary.unitCylinder, x, 2.05f, z, 0.46f, 0.07f, 0.46f, rot, 0.18f, 0.22f, 0.28f, rotX = 90f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
+                shader.drawMesh(MeshLibrary.unitCylinder, x, 2.05f, z + 0.03f, 0.38f, 0.03f, 0.38f, rot, 0.96f, 0.97f, 0.99f, rotX = 90f)
+                shader.drawMesh(MeshLibrary.unitCube, x, 2.05f, z + 0.06f, 0.03f, 0.15f, 0.02f, rot, 0.12f, 0.16f, 0.22f, rotZ = (animTime * 24f) % 360f)
+            }
+            FurnitureType.ISP_CALENDAR -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.72f, z, 0.62f, 0.78f, 0.04f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.WORKSHOP_POSTER)
+                shader.drawMesh(MeshLibrary.unitCube, x, 2.10f, z + 0.02f, 0.58f, 0.08f, 0.04f, rot, 0.08f, 0.66f, 0.96f)
+            }
+            FurnitureType.TECH_CERTIFICATE -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.82f, z, 0.74f, 0.54f, 0.06f, rot, 0.56f, 0.38f, 0.22f, tex = TexId.WOOD_WARM)
+                shader.drawMesh(MeshLibrary.unitCube, x, 1.82f, z + 0.04f, 0.62f, 0.44f, 0.02f, rot, 0.98f, 0.98f, 0.96f, tex = TexId.CERTIFICATE_WALL)
+            }
+            FurnitureType.COMPONENT_DRAWER -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.48f, z, 0.90f, 0.94f, 0.48f, rot, 0.20f, 0.25f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+                for (row in 0 until 4) {
+                    for (col in 0 until 3) {
+                        val dx = -0.26f + col * 0.26f
+                        val dy = 0.18f + row * 0.20f
+                        shader.drawMesh(MeshLibrary.unitBeveledBox, x + dx, dy, z + 0.23f, 0.22f, 0.15f, 0.06f, rot, 0.12f, 0.56f, 0.88f, tex = TexId.PLASTIC_ROUGH)
+                    }
+                }
+            }
+            FurnitureType.TOOL_CABINET -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.68f, z, 1.08f, 1.32f, 0.52f, rot, 0.76f, 0.18f, 0.20f, tex = TexId.BRUSHED_METAL, metallic = 0.55f)
+                for (dy in listOf(0.24f, 0.50f, 0.76f, 1.02f)) {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, dy, z + 0.25f, 0.94f, 0.18f, 0.05f, rot, 0.20f, 0.23f, 0.28f)
+                    shader.drawMesh(MeshLibrary.unitCube, x, dy + 0.02f, z + 0.29f, 0.34f, 0.03f, 0.03f, rot, 0.88f, 0.90f, 0.94f, metallic = 0.85f)
+                }
+            }
+            FurnitureType.WORKSHOP_RUG -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.02f, z, type.width, 0.025f, type.depth, rot, 0.20f, 0.44f, 0.64f, tex = TexId.FABRIC_WEAVE, tileU = 3f, tileV = 2f, roughness = 0.9f)
+                shader.drawMesh(MeshLibrary.unitCube, x, 0.035f, z, type.width * 0.86f, 0.01f, type.depth * 0.80f, rot, 0.08f, 0.72f, 0.92f, 0.35f)
+            }
+            FurnitureType.PENDANT_LIGHT -> {
+                shader.drawMesh(MeshLibrary.unitCylinder, x, 2.38f, z, 0.05f, 0.52f, 0.05f, rot, 0.18f, 0.20f, 0.24f, tex = TexId.BRUSHED_METAL)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 2.08f, z, 1.05f, 0.08f, 0.26f, rot, 0.22f, 0.26f, 0.32f, tex = TexId.BRUSHED_METAL)
+                shader.drawMesh(MeshLibrary.unitCube, x, 2.03f, z, 0.96f, 0.03f, 0.18f, rot, 0.94f, 0.98f, 1.0f, 1f, 0.92f)
+            }
+            FurnitureType.ROUTER_SHOWCASE -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.44f, z, type.width, 0.88f, type.depth, rot, 0.18f, 0.24f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.6f)
+                shader.drawMesh(MeshLibrary.unitCube, x, 1.18f, z, type.width * 0.94f, 0.56f, type.depth * 0.90f, rot, 0.66f, 0.86f, 0.96f, 0.48f, roughness = 0.08f)
+                // Display Routers inside glass showcase
+                shader.drawMesh(MeshLibrary.meshRouterSculptedShell, x - 0.32f, 1.02f, z, 0.38f, 0.12f, 0.26f, rot, 0.16f, 0.20f, 0.28f)
+                shader.drawMesh(MeshLibrary.meshRouterSculptedShell, x + 0.32f, 1.02f, z, 0.38f, 0.12f, 0.26f, rot, 0.94f, 0.96f, 0.98f)
+            }
         }
     }
 
     /**
-     * Anatomically proportioned 3D Rigged Technician Hand + Forearm + Articulated Fingers + Active Tool.
+     * Anatomically proportioned 3D Rigged Technician Hand + Forearm + Articulated Phalanges + Active Tool.
      */
     fun drawRiggedHand3D(
         shader: GlShaderProgram,
@@ -500,38 +563,36 @@ object Model3dDrawer {
         baseY: Float,
         baseZ: Float,
         yaw: Float,
-        gripCurl: Float, // 0f = open relaxed, 1f = gripping tool tightly
+        gripCurl: Float,
         tool: WorkbenchTool?,
         animTime: Float
     ) {
         val dir = if (isRightHand) 1f else -1f
         val skinR = 0.90f; val skinG = 0.73f; val skinB = 0.59f
 
-        // Forearm with blue Nayrex technician cuff
-        shader.drawMesh(MeshLibrary.unitCapsule, baseX + dir * 0.22f, baseY - 0.04f, baseZ + 0.36f, 0.17f, 0.42f, 0.17f, yaw, skinR * 0.96f, skinG * 0.96f, skinB * 0.96f, rotX = 68f, tex = TexId.SKIN_TONE, roughness = 0.65f)
-        shader.drawMesh(MeshLibrary.unitCylinder, baseX + dir * 0.26f, baseY - 0.08f, baseZ + 0.48f, 0.19f, 0.14f, 0.19f, yaw, 0.10f, 0.38f, 0.76f, rotX = 68f, tex = TexId.FABRIC_WEAVE)
+        // Tapered anatomical forearm + Nayrex technician cuff
+        shader.drawMesh(MeshLibrary.meshLimbTapered, baseX + dir * 0.22f, baseY - 0.04f, baseZ + 0.36f, 0.16f, 0.44f, 0.16f, yaw, skinR * 0.96f, skinG * 0.96f, skinB * 0.96f, rotX = 68f, tex = TexId.SKIN_TONE, roughness = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCylinder, baseX + dir * 0.26f, baseY - 0.08f, baseZ + 0.48f, 0.18f, 0.14f, 0.18f, yaw, 0.10f, 0.38f, 0.76f, rotX = 68f, tex = TexId.FABRIC_WEAVE)
 
-        // Wrist & Anatomical Beveled Palm
-        shader.drawMesh(MeshLibrary.unitSphere, baseX + dir * 0.08f, baseY + 0.01f, baseZ + 0.15f, 0.14f, 0.10f, 0.14f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE)
-        shader.drawMesh(MeshLibrary.unitBeveledBox, baseX, baseY + 0.04f, baseZ + 0.04f, 0.16f, 0.07f, 0.18f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE, roughness = 0.62f)
+        // Wrist & Anatomical Contoured Palm
+        shader.drawMesh(MeshLibrary.unitSphere, baseX + dir * 0.07f, baseY + 0.01f, baseZ + 0.14f, 0.12f, 0.085f, 0.12f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE)
+        shader.drawMesh(MeshLibrary.meshPalmAnatomical, baseX, baseY + 0.04f, baseZ + 0.04f, 0.17f, 0.11f, 0.19f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE, roughness = 0.60f)
 
-        // Thumb (2 segments)
-        val thumbIn = gripCurl * 24f
-        shader.drawMesh(MeshLibrary.unitCapsule, baseX - dir * 0.08f, baseY + 0.03f, baseZ + 0.03f, 0.044f, 0.09f, 0.044f, yaw + dir * (28f + thumbIn), skinR, skinG, skinB, rotX = 52f, tex = TexId.SKIN_TONE)
-        shader.drawMesh(MeshLibrary.unitCapsule, baseX - dir * 0.11f, baseY + 0.01f, baseZ - 0.03f, 0.038f, 0.075f, 0.038f, yaw + dir * (14f + thumbIn), skinR, skinG, skinB, rotX = 72f, tex = TexId.SKIN_TONE)
+        // Articulated Opposable Thumb (2 phalanx segments)
+        val thumbIn = gripCurl * 26f
+        shader.drawMesh(MeshLibrary.meshFingerPhalanx, baseX - dir * 0.085f, baseY + 0.03f, baseZ + 0.025f, 0.042f, 0.088f, 0.042f, yaw + dir * (28f + thumbIn), skinR, skinG, skinB, rotX = 52f, tex = TexId.SKIN_TONE)
+        shader.drawMesh(MeshLibrary.meshFingerPhalanx, baseX - dir * 0.112f, baseY + 0.012f, baseZ - 0.032f, 0.036f, 0.072f, 0.036f, yaw + dir * (14f + thumbIn), skinR, skinG, skinB, rotX = 74f, tex = TexId.SKIN_TONE)
 
-        // 4 Articulated Fingers (Index, Middle, Ring, Pinky) with proximal + distal phalanx & fingernail
-        val fingerLengths = floatArrayOf(0.085f, 0.095f, 0.088f, 0.072f)
-        val fingerCurlDeg = 28f + gripCurl * 54f
+        // 4 Articulated Fingers (Proximal + Middle/Distal Phalanx + Fingernail)
+        val fingerLengths = floatArrayOf(0.084f, 0.094f, 0.086f, 0.070f)
+        val fingerCurlDeg = 28f + gripCurl * 56f
         for (f in 0 until 4) {
-            val fx = baseX + (-0.054f + f * 0.036f)
+            val fx = baseX + (-0.052f + f * 0.035f)
             val fLen = fingerLengths[f]
-            // Proximal segment
-            shader.drawMesh(MeshLibrary.unitCapsule, fx, baseY + 0.045f, baseZ - 0.06f, 0.033f, fLen, 0.033f, yaw, skinR, skinG, skinB, rotX = 75f + fingerCurlDeg * 0.5f, tex = TexId.SKIN_TONE)
-            // Distal segment + nail
-            val tipDrop = 0.02f + gripCurl * 0.045f
-            shader.drawMesh(MeshLibrary.unitCapsule, fx, baseY + 0.03f - tipDrop, baseZ - 0.115f, 0.029f, fLen * 0.8f, 0.029f, yaw, skinR * 0.98f, skinG * 0.98f, skinB * 0.98f, rotX = 95f + fingerCurlDeg, tex = TexId.SKIN_TONE)
-            shader.drawMesh(MeshLibrary.unitCube, fx, baseY + 0.04f - tipDrop, baseZ - 0.135f, 0.020f, 0.012f, 0.022f, yaw, 0.96f, 0.86f, 0.82f, roughness = 0.3f)
+            shader.drawMesh(MeshLibrary.meshFingerPhalanx, fx, baseY + 0.045f, baseZ - 0.06f, 0.032f, fLen, 0.032f, yaw, skinR, skinG, skinB, rotX = 76f + fingerCurlDeg * 0.5f, tex = TexId.SKIN_TONE)
+            val tipDrop = 0.018f + gripCurl * 0.046f
+            shader.drawMesh(MeshLibrary.meshFingerPhalanx, fx, baseY + 0.028f - tipDrop, baseZ - 0.115f, 0.028f, fLen * 0.78f, 0.028f, yaw, skinR * 0.98f, skinG * 0.98f, skinB * 0.98f, rotX = 96f + fingerCurlDeg, tex = TexId.SKIN_TONE)
+            shader.drawMesh(MeshLibrary.unitCube, fx, baseY + 0.038f - tipDrop, baseZ - 0.135f, 0.019f, 0.010f, 0.020f, yaw, 0.96f, 0.86f, 0.82f, roughness = 0.28f)
         }
 
         // Held Precision 3D Tool
@@ -540,25 +601,23 @@ object Model3dDrawer {
         val tz = baseZ - 0.08f
         when (tool) {
             WorkbenchTool.OBENG -> {
-                shader.drawMesh(MeshLibrary.unitCapsule, tx, ty + 0.04f, tz, 0.065f, 0.22f, 0.065f, yaw, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.024f, 0.28f, 0.024f, yaw, 0.85f, 0.88f, 0.92f, rotX = 54f, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.076f, 0.23f, 0.076f, yaw, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
+                shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.022f, 0.29f, 0.022f, yaw, 0.88f, 0.90f, 0.94f, rotX = 54f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
             }
             WorkbenchTool.CRIMPING -> {
-                // Dual hinged handles (red/blue) + steel crimping head
                 val squeeze = abs(sin(animTime * 4f)) * 10f
-                shader.drawMesh(MeshLibrary.unitCapsule, tx - 0.03f, ty + 0.03f, tz + 0.02f, 0.04f, 0.22f, 0.04f, yaw + 12f - squeeze, 0.88f, 0.20f, 0.22f, rotX = 65f)
-                shader.drawMesh(MeshLibrary.unitCapsule, tx + 0.03f, ty + 0.03f, tz + 0.02f, 0.04f, 0.22f, 0.04f, yaw - 12f + squeeze, 0.16f, 0.52f, 0.88f, rotX = 65f)
+                shader.drawMesh(MeshLibrary.meshLimbTapered, tx - 0.03f, ty + 0.03f, tz + 0.02f, 0.044f, 0.22f, 0.044f, yaw + 12f - squeeze, 0.88f, 0.20f, 0.22f, rotX = 65f)
+                shader.drawMesh(MeshLibrary.meshLimbTapered, tx + 0.03f, ty + 0.03f, tz + 0.02f, 0.044f, 0.22f, 0.044f, yaw - 12f + squeeze, 0.16f, 0.52f, 0.88f, rotX = 65f)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty - 0.02f, tz - 0.14f, 0.08f, 0.05f, 0.16f, yaw, 0.26f, 0.30f, 0.36f, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
             }
             WorkbenchTool.SOLDER -> {
-                // Soldering iron handle + ceramic barrel + hot glowing brass/copper tip
-                shader.drawMesh(MeshLibrary.unitCapsule, tx, ty + 0.05f, tz + 0.02f, 0.055f, 0.24f, 0.055f, yaw, 0.12f, 0.62f, 0.94f, rotX = 50f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.05f, tz + 0.02f, 0.062f, 0.24f, 0.062f, yaw, 0.12f, 0.62f, 0.94f, rotX = 50f)
                 shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.04f, ty - 0.02f, tz - 0.12f, 0.028f, 0.22f, 0.028f, yaw, 0.82f, 0.86f, 0.90f, rotX = 50f, tex = TexId.BRUSHED_METAL, metallic = 0.9f)
                 shader.drawMesh(MeshLibrary.unitCone, tx - dir * 0.07f, ty - 0.08f, tz - 0.21f, 0.026f, 0.08f, 0.026f, yaw, 1.0f, 0.64f, 0.22f, emissive = 0.85f, rotX = 50f)
             }
             WorkbenchTool.MULTIMETER -> {
                 val probeColor = if (isRightHand) Triple(0.88f, 0.18f, 0.18f) else Triple(0.16f, 0.18f, 0.22f)
-                shader.drawMesh(MeshLibrary.unitCylinder, tx, ty + 0.02f, tz - 0.04f, 0.036f, 0.26f, 0.036f, yaw, probeColor.first, probeColor.second, probeColor.third, rotX = 56f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.02f, tz - 0.04f, 0.040f, 0.26f, 0.040f, yaw, probeColor.first, probeColor.second, probeColor.third, rotX = 56f)
                 shader.drawMesh(MeshLibrary.unitCone, tx - dir * 0.03f, ty - 0.07f, tz - 0.16f, 0.018f, 0.10f, 0.018f, yaw, 0.92f, 0.92f, 0.88f, rotX = 56f, metallic = 0.9f)
             }
             WorkbenchTool.CLEAVER -> {
@@ -566,7 +625,7 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.unitCube, tx, ty + 0.05f, tz - 0.06f, 0.10f, 0.02f, 0.12f, yaw, 0.20f, 0.92f, 0.78f, emissive = 0.35f)
             }
             WorkbenchTool.BRUSH -> {
-                shader.drawMesh(MeshLibrary.unitCapsule, tx, ty + 0.04f, tz, 0.05f, 0.22f, 0.05f, yaw, 0.78f, 0.56f, 0.32f, rotX = 56f, tex = TexId.WOOD_WARM)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.056f, 0.22f, 0.056f, yaw, 0.78f, 0.56f, 0.32f, rotX = 56f, tex = TexId.WOOD_WARM)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, tx - dir * 0.04f, ty - 0.04f, tz - 0.13f, 0.09f, 0.04f, 0.12f, yaw, 0.94f, 0.92f, 0.84f, tex = TexId.FABRIC_WEAVE)
             }
             null -> Unit
@@ -574,11 +633,57 @@ object Model3dDrawer {
     }
 
     /**
-     * Detailed 3D workbench hardware & disassembly view.
+     * Functional 3D Digital Multimeter with live LCD canvas texture, rotating dial, COM/VΩ sockets & probes.
+     */
+    fun drawMultimeter3D(
+        shader: GlShaderProgram,
+        repairWork: RepairWorkState,
+        tx: Float = 1.48f,
+        ty: Float = 0.14f,
+        tz: Float = 0.12f,
+        rotY: Float = -22f
+    ) {
+        val subHint = if (repairWork.measuringActive) "HOLD • PROBE" else "AUTO RANGE"
+        shader.textures.updateMultimeterLcd(
+            readingText = repairWork.lcdDisplayText,
+            modeLabel = repairWork.multimeterMode.label,
+            subHint = subHint
+        )
+        // Yellow protective rubber holster + dark ergonomic multimeter body
+        shader.drawMesh(MeshLibrary.meshMultimeterBody, tx, ty, tz, 0.66f, 0.24f, 0.94f, rotY, 0.94f, 0.68f, 0.12f, tex = TexId.PLASTIC_ROUGH, roughness = 0.72f)
+        shader.drawMesh(MeshLibrary.meshMultimeterBody, tx, ty + 0.02f, tz, 0.58f, 0.22f, 0.86f, rotY, 0.18f, 0.21f, 0.26f, tex = TexId.PLASTIC_ROUGH, roughness = 0.52f)
+        // Live LCD Display Panel (textured via MULTIMETER_LCD canvas)
+        shader.drawMesh(MeshLibrary.unitPlane, tx, ty + 0.132f, tz - 0.23f, 0.44f, 1f, 0.26f, rotY, 1f, 1f, 1f, emissive = 0.28f, tex = TexId.MULTIMETER_LCD, roughness = 0.16f)
+
+        // Central Rotary Selector Dial rotated dynamically by MultimeterMode
+        val dialX = tx
+        val dialZ = tz + 0.05f
+        shader.drawMesh(MeshLibrary.unitCylinder, dialX, ty + 0.125f, dialZ, 0.30f, 0.04f, 0.30f, rotY, 0.12f, 0.14f, 0.18f)
+        shader.drawMesh(MeshLibrary.unitBeveledBox, dialX, ty + 0.155f, dialZ, 0.06f, 0.05f, 0.24f, rotY + repairWork.multimeterMode.dialDeg, 0.86f, 0.88f, 0.92f, metallic = 0.45f)
+
+        // Red (VΩmA) & Black (COM) Banana Plug Ports
+        shader.drawMesh(MeshLibrary.unitCylinder, tx + 0.14f, ty + 0.125f, tz + 0.30f, 0.08f, 0.05f, 0.08f, rotY, 0.88f, 0.18f, 0.18f)
+        shader.drawMesh(MeshLibrary.unitCylinder, tx - 0.14f, ty + 0.125f, tz + 0.30f, 0.08f, 0.05f, 0.08f, rotY, 0.10f, 0.12f, 0.15f)
+
+        // Target PCB component point for live probes when measuring
+        val targetComp = repairWork.components.firstOrNull { it.id == repairWork.measuredTargetId }
+        if (targetComp != null && repairWork.measuringActive) {
+            val px = targetComp.localX
+            val pz = targetComp.localZ
+            // Red probe lead touching component pad (+), Black probe touching ground (-)
+            shader.drawMesh(MeshLibrary.meshScrewdriverGrip, px + 0.14f, 0.46f, pz + 0.08f, 0.042f, 0.26f, 0.042f, 12f, 0.88f, 0.18f, 0.18f, rotX = 48f, rotZ = 22f)
+            shader.drawMesh(MeshLibrary.unitCone, px + 0.03f, 0.34f, pz + 0.02f, 0.016f, 0.10f, 0.016f, 12f, 0.92f, 0.92f, 0.88f, rotX = 48f, rotZ = 22f, metallic = 0.95f)
+            shader.drawMesh(MeshLibrary.meshScrewdriverGrip, px - 0.18f, 0.46f, pz + 0.14f, 0.042f, 0.26f, 0.042f, -14f, 0.14f, 0.16f, 0.20f, rotX = 48f, rotZ = -22f)
+            shader.drawMesh(MeshLibrary.unitCone, px - 0.06f, 0.34f, pz + 0.04f, 0.016f, 0.10f, 0.016f, -14f, 0.92f, 0.92f, 0.88f, rotX = 48f, rotZ = -22f, metallic = 0.95f)
+        }
+    }
+
+    /**
+     * Detailed 3D workbench hardware & disassembly view with realistic screws, PCB components, and tray.
      */
     fun drawHardwareDevice3D(
         shader: GlShaderProgram,
-        deviceKind: String, // ROUTER, ONT, SWITCH, ACCESS_POINT, LAPTOP, CABLE_TESTER, CABLE_ZOOM
+        deviceKind: String,
         tx: Float = 0f,
         ty: Float = 0.22f,
         tz: Float = 0f,
@@ -615,8 +720,8 @@ object Model3dDrawer {
             "ONT" -> {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty, tz, 1.15f * scale, 0.22f * scale, 0.78f * scale, rotY, 0.94f, 0.96f, 0.98f, tex = TexId.PLASTIC_ROUGH, roughness = 0.42f)
                 shader.drawMesh(MeshLibrary.unitCube, tx, ty + 0.11f * scale, tz, 0.88f * scale, 0.02f * scale, 0.08f * scale, rotY, 0.10f, 0.74f, 0.98f, 1f, 0.45f)
-                shader.drawMesh(MeshLibrary.unitCube, tx - 0.28f * scale, ty - 0.03f * scale, tz + 0.38f * scale, 0.14f * scale, 0.10f * scale, 0.04f * scale, rotY, 0.12f, 0.86f, 0.38f)
-                shader.drawMesh(MeshLibrary.unitCube, tx, ty - 0.03f * scale, tz + 0.38f * scale, 0.16f * scale, 0.10f * scale, 0.04f * scale, rotY, 0.15f, 0.55f, 0.95f)
+                shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.28f * scale, ty - 0.03f * scale, tz + 0.38f * scale, 0.14f * scale, 0.10f * scale, 0.08f * scale, rotY, 0.12f, 0.86f, 0.38f)
+                shader.drawMesh(MeshLibrary.meshConnectorJst, tx, ty - 0.03f * scale, tz + 0.38f * scale, 0.16f * scale, 0.10f * scale, 0.08f * scale, rotY, 0.15f, 0.55f, 0.95f)
                 val losGlow = if (faultLed) blink else 0.05f
                 shader.drawMesh(MeshLibrary.unitSphere, tx + 0.24f * scale, ty + 0.07f * scale, tz + 0.38f * scale, 0.06f * scale, 0.06f * scale, 0.04f * scale, rotY, 0.96f, 0.18f, 0.18f, 1f, losGlow)
                 shader.drawMesh(MeshLibrary.unitSphere, tx - 0.24f * scale, ty + 0.07f * scale, tz + 0.38f * scale, 0.06f * scale, 0.06f * scale, 0.04f * scale, rotY, 0.12f, 0.95f, 0.48f, 1f, 0.8f)
@@ -629,59 +734,137 @@ object Model3dDrawer {
                 }
             }
             else -> {
-                // Multi-Part Flagship ISP Dual-Band WiFi 6 Router with full interactive disassembly!
+                // Multi-Part Sculpted Router (Variant-aware) + Threaded Bolts + Soldered PCB Electronics
                 val isLidOpen = coverOpen || repairWork.lidRemoved
-                shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty, tz, 1.40f * scale, 0.24f * scale, 0.94f * scale, rotY, 0.13f, 0.16f, 0.22f, tex = TexId.PLASTIC_ROUGH, roughness = 0.52f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty, tz, 1.42f * scale, 0.22f * scale, 0.96f * scale, rotY, 0.12f, 0.15f, 0.21f, tex = TexId.PLASTIC_ROUGH, roughness = 0.54f)
+
+                val screwList = repairWork.screws.ifEmpty { defaultRouterScrews() }
+                val removedScrews = screwList.filter { it.removed }
+                val removedParts = repairWork.components.filter { it.state == PcbComponentState.REMOVED }
+
                 if (isLidOpen) {
-                    // Internal Textured PCB + Copper Heatsink + Main SoC + Capacitors (damaged vs fixed!)
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.13f * scale, tz, 1.24f * scale, 0.04f * scale, 0.80f * scale, rotY, 0.94f, 0.98f, 0.94f, tex = TexId.PCB_BOARD, roughness = 0.35f)
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx - 0.20f * scale, ty + 0.19f * scale, tz, 0.36f * scale, 0.09f * scale, 0.36f * scale, rotY, 0.86f, 0.66f, 0.22f, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
-                    // 2 Electrolytic Capacitors + RF Shield
-                    val isFaultyCap = (deviceCondition == DeviceCondition.FAULTY_COMPONENT && !repairWork.componentReplaced)
-                    shader.drawMesh(MeshLibrary.unitCylinder, tx + 0.28f * scale, ty + 0.19f * scale, tz + 0.12f * scale, 0.13f * scale, 0.14f * scale, 0.13f * scale, rotY, if (isFaultyCap) 0.22f else 0.12f, if (isFaultyCap) 0.16f else 0.68f, if (isFaultyCap) 0.14f else 0.92f, emissive = if (isFaultyCap) blink * 0.45f else 0f)
-                    shader.drawMesh(MeshLibrary.unitCylinder, tx + 0.12f * scale, ty + 0.19f * scale, tz - 0.16f * scale, 0.11f * scale, 0.12f * scale, 0.11f * scale, rotY, 0.18f, 0.24f, 0.32f)
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx - 0.36f * scale, ty + 0.17f * scale, tz - 0.18f * scale, 0.26f * scale, 0.05f * scale, 0.24f * scale, rotY, 0.78f, 0.82f, 0.86f, tex = TexId.BRUSHED_METAL, metallic = 0.82f)
+                    // Internal Textured PCB Mainboard
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.12f * scale, tz, 1.24f * scale, 0.035f * scale, 0.80f * scale, rotY, 0.94f, 0.98f, 0.94f, tex = TexId.PCB_BOARD, roughness = 0.34f)
+                    // Copper Heatsink + Shrouded JST Connector + RF Shield
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx - 0.42f * scale, ty + 0.16f * scale, tz + 0.16f * scale, 0.24f * scale, 0.06f * scale, 0.24f * scale, rotY, 0.86f, 0.66f, 0.22f, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
+                    shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.40f * scale, ty + 0.18f * scale, tz - 0.22f * scale, 0.16f * scale, 0.10f * scale, 0.14f * scale, rotY, 0.94f, 0.92f, 0.86f)
+
+                    // Render each realistic PCB electronic component
+                    repairWork.components.forEach { cmp ->
+                        if (cmp.state != PcbComponentState.REMOVED) {
+                            val cx = tx + cmp.localX * scale
+                            val cz = tz + cmp.localZ * scale
+                            val isDamaged = cmp.state == PcbComponentState.DAMAGED
+                            val isSelected = repairWork.selectedComponentId == cmp.id || repairWork.measuredTargetId == cmp.id
+
+                            if (isSelected) {
+                                val ringGlow = 0.55f + 0.35f * abs(sin(animTime * 5f))
+                                shader.drawMesh(MeshLibrary.unitTorus, cx, ty + 0.145f * scale, cz, 0.16f * scale, 0.02f * scale, 0.16f * scale, rotY, 0.10f, 0.88f, 1.0f, 0.95f, ringGlow)
+                            }
+
+                            when (cmp.kind) {
+                                ComponentKind.CAPACITOR_470UF -> {
+                                    val cR = if (isDamaged) 0.26f else 0.95f
+                                    val cG = if (isDamaged) 0.22f else 0.96f
+                                    val cB = if (isDamaged) 0.20f else 0.98f
+                                    val swell = if (isDamaged) 1.24f else 1.0f
+                                    shader.drawMesh(MeshLibrary.meshCapacitorRadial, cx, ty + 0.21f * scale, cz, 0.13f * scale * swell, 0.16f * scale, 0.13f * scale * swell, rotY, cR, cG, cB, tex = TexId.CAPACITOR_SLEEVE, emissive = if (isDamaged) blink * 0.35f else 0f)
+                                    shader.drawMesh(MeshLibrary.unitCylinder, cx, ty + 0.292f * scale, cz, 0.10f * scale * swell, 0.01f * scale, 0.10f * scale * swell, rotY, 0.84f, 0.86f, 0.90f, metallic = 0.9f)
+                                }
+                                ComponentKind.RESISTOR_220, ComponentKind.RESISTOR_2K2 -> {
+                                    val tint = if (isDamaged) 0.45f else 1.0f
+                                    shader.drawMesh(MeshLibrary.meshResistorAxial, cx, ty + 0.165f * scale, cz, 0.22f * scale, 0.06f * scale, 0.06f * scale, rotY, tint, tint, tint, tex = TexId.RESISTOR_BANDS, roughness = 0.35f)
+                                }
+                                ComponentKind.IC_WIFI_SOC -> {
+                                    val icTint = if (isDamaged) 0.45f else 1.0f
+                                    shader.drawMesh(MeshLibrary.meshIcPackage, cx, ty + 0.175f * scale, cz, 0.28f * scale, 0.065f * scale, 0.28f * scale, rotY, icTint, icTint, icTint, tex = TexId.IC_PACKAGE, roughness = 0.42f, metallic = 0.25f)
+                                }
+                                ComponentKind.CONNECTOR_DC_LAN -> {
+                                    shader.drawMesh(MeshLibrary.meshConnectorJst, cx, ty + 0.18f * scale, cz, 0.18f * scale, 0.11f * scale, 0.15f * scale, rotY, 0.88f, 0.90f, 0.94f)
+                                }
+                            }
+                        }
+                    }
 
                     // Dust patches when dirty & not cleaned yet
                     if ((deviceCondition == DeviceCondition.DIRTY || deviceCondition == DeviceCondition.FAULTY_COMPONENT) && !repairWork.dustCleaned) {
-                        shader.drawMesh(MeshLibrary.unitSphere, tx + 0.08f * scale, ty + 0.16f * scale, tz + 0.04f * scale, 0.34f * scale, 0.04f * scale, 0.28f * scale, rotY, 0.64f, 0.60f, 0.54f, 0.82f, roughness = 0.95f)
-                        shader.drawMesh(MeshLibrary.unitSphere, tx - 0.30f * scale, ty + 0.20f * scale, tz + 0.16f * scale, 0.24f * scale, 0.04f * scale, 0.22f * scale, rotY, 0.62f, 0.58f, 0.52f, 0.78f, roughness = 0.95f)
+                        shader.drawMesh(MeshLibrary.unitSphere, tx + 0.08f * scale, ty + 0.16f * scale, tz + 0.04f * scale, 0.34f * scale, 0.035f * scale, 0.28f * scale, rotY, 0.64f, 0.60f, 0.54f, 0.80f, roughness = 0.95f)
+                        shader.drawMesh(MeshLibrary.unitSphere, tx - 0.30f * scale, ty + 0.18f * scale, tz + 0.16f * scale, 0.24f * scale, 0.035f * scale, 0.22f * scale, rotY, 0.62f, 0.58f, 0.52f, 0.76f, roughness = 0.95f)
                     }
 
-                    // Detached Upper Shell placed neatly beside the router!
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx + 1.05f * scale, ty + 0.02f * scale, tz - 0.12f * scale, 1.18f * scale, 0.06f * scale, 0.82f * scale, rotY - 18f, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
+                    // Detached Sculpted Upper Shell placed neatly beside the router!
+                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, tx + 1.08f * scale, ty - 0.02f * scale, tz - 0.14f * scale, 1.24f * scale, 0.18f * scale, 0.86f * scale, rotY - 18f, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
                 } else {
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.15f * scale, tz, 1.36f * scale, 0.06f * scale, 0.90f * scale, rotY, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
-                    shader.drawMesh(MeshLibrary.unitCube, tx, ty + 0.18f * scale, tz + 0.10f * scale, 0.90f * scale, 0.02f * scale, 0.06f * scale, rotY, 0.06f, 0.78f, 1.0f, 1f, 0.45f)
-                    // 4 Corner Brass Screws (hide as removed)
-                    val screwOffsets = listOf(-0.56f to -0.34f, 0.56f to -0.34f, -0.56f to 0.34f, 0.56f to 0.34f)
-                    screwOffsets.forEachIndexed { idx, (sxOff, szOff) ->
-                        if (idx >= repairWork.screwsRemoved) {
-                            shader.drawMesh(MeshLibrary.unitCylinder, tx + sxOff * scale, ty + 0.185f * scale, tz + szOff * scale, 0.05f * scale, 0.02f * scale, 0.05f * scale, rotY, 0.92f, 0.78f, 0.32f, metallic = 0.85f)
+                    // Sculpted Upper Shell with vents + LED accent stripe
+                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, tx, ty + 0.15f * scale, tz, 1.38f * scale, 0.16f * scale, 0.92f * scale, rotY, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
+                    shader.drawMesh(MeshLibrary.unitCube, tx, ty + 0.195f * scale, tz + 0.12f * scale, 0.88f * scale, 0.018f * scale, 0.055f * scale, rotY, 0.06f, 0.78f, 1.0f, 1f, 0.45f)
+
+                    // 4 Threaded Screws (Phillips + / Flat -) with rotation & lift animation
+                    screwList.forEachIndexed { idx, bolt ->
+                        val bx = tx + bolt.localX * scale
+                        val bz = tz + bolt.localZ * scale
+                        if (bolt.removed) {
+                            // Empty dark threaded screw hole
+                            shader.drawMesh(MeshLibrary.unitCylinder, bx, ty + 0.17f * scale, bz, 0.042f * scale, 0.014f * scale, 0.042f * scale, rotY, 0.05f, 0.07f, 0.10f)
+                        } else {
+                            val lift = bolt.turnProgress * 0.14f * scale
+                            val spin = rotY + bolt.turnProgress * 720f
+                            val headMesh = if (bolt.headType == ScrewHeadType.PHILLIPS) MeshLibrary.meshScrewPhillips else MeshLibrary.meshScrewFlat
+                            shader.drawMesh(headMesh, bx, ty + 0.18f * scale + lift, bz, 0.068f * scale, 0.036f * scale, 0.068f * scale, spin, 0.92f, 0.94f, 0.98f, tex = TexId.SCREW_STEEL, metallic = 0.92f, roughness = 0.24f)
+                            if (bolt.turnProgress > 0.05f) {
+                                shader.drawMesh(MeshLibrary.meshScrewThread, bx, ty + 0.145f * scale + lift, bz, 0.032f * scale, 0.08f * scale, 0.032f * scale, spin, 0.84f, 0.88f, 0.92f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                            }
+                            if (idx == repairWork.selectedScrewIndex && repairWork.screwsRemoved < 4) {
+                                shader.drawMesh(MeshLibrary.unitTorus, bx, ty + 0.175f * scale, bz, 0.095f * scale, 0.015f * scale, 0.095f * scale, 0f, 0.12f, 0.88f, 1.0f, 0.9f, blink * 0.7f)
+                            }
                         }
                     }
                 }
 
-                // 4 Articulated Dual-Band Antennas
+                // Screw Tray & Removed Damaged Component Tray visible next to Router!
+                if (removedScrews.isNotEmpty() || removedParts.isNotEmpty()) {
+                    val trayX = tx - 1.14f * scale
+                    val trayZ = tz + 0.24f * scale
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, trayX, ty - 0.07f * scale, trayZ, 0.50f * scale, 0.06f * scale, 0.42f * scale, rotY + 8f, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
+                    removedScrews.forEachIndexed { i, bolt ->
+                        val hMesh = if (bolt.headType == ScrewHeadType.PHILLIPS) MeshLibrary.meshScrewPhillips else MeshLibrary.meshScrewFlat
+                        shader.drawMesh(hMesh, trayX - 0.12f + (i % 2) * 0.10f, ty - 0.03f * scale, trayZ - 0.08f + (i / 2) * 0.10f, 0.06f * scale, 0.032f * scale, 0.06f * scale, i * 35f, 0.90f, 0.92f, 0.96f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                    }
+                    removedParts.forEachIndexed { i, cmp ->
+                        val px = trayX + 0.12f
+                        val pz = trayZ + (i * 0.10f - 0.04f)
+                        when (cmp.kind) {
+                            ComponentKind.CAPACITOR_470UF -> shader.drawMesh(MeshLibrary.meshCapacitorRadial, px, ty - 0.01f * scale, pz, 0.09f * scale, 0.11f * scale, 0.09f * scale, 22f, 0.32f, 0.26f, 0.24f, rotZ = 68f)
+                            ComponentKind.IC_WIFI_SOC -> shader.drawMesh(MeshLibrary.meshIcPackage, px, ty - 0.02f * scale, pz, 0.14f * scale, 0.04f * scale, 0.14f * scale, 15f, 0.35f, 0.35f, 0.35f, tex = TexId.IC_PACKAGE)
+                            else -> shader.drawMesh(MeshLibrary.meshResistorAxial, px, ty - 0.02f * scale, pz, 0.14f * scale, 0.04f * scale, 0.04f * scale, 18f, 0.5f, 0.5f, 0.5f, tex = TexId.RESISTOR_BANDS)
+                        }
+                    }
+                }
+
+                // Multi-Antenna Array matching RouterVariant (2, 4, or 6 Antennas)
                 val antTilt = (1f - signalQuality) * 42f
-                val antPositions = listOf(-0.56f, -0.20f, 0.20f, 0.56f)
+                val antPositions = when (repairWork.routerVariant.antennaCount) {
+                    2 -> listOf(-0.42f, 0.42f)
+                    6 -> listOf(-0.60f, -0.36f, -0.12f, 0.12f, 0.36f, 0.60f)
+                    else -> listOf(-0.56f, -0.20f, 0.20f, 0.56f)
+                }
                 for ((idx, ax) in antPositions.withIndex()) {
                     val tilt = if (idx % 2 == 0) antTilt else -antTilt
-                    shader.drawMesh(MeshLibrary.unitCapsule, tx + ax * scale, ty + 0.44f * scale, tz - 0.44f * scale, 0.075f * scale, 0.66f * scale, 0.075f * scale, rotY, 0.10f, 0.12f, 0.18f, rotX = tilt, tex = TexId.PLASTIC_ROUGH)
+                    shader.drawMesh(MeshLibrary.meshLimbTapered, tx + ax * scale, ty + 0.44f * scale, tz - 0.44f * scale, 0.075f * scale, 0.66f * scale, 0.075f * scale, rotY, 0.10f, 0.12f, 0.18f, rotX = tilt, tex = TexId.PLASTIC_ROUGH)
                 }
 
                 // Glowing Status LEDs
-                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.36f * scale, ty + 0.03f * scale, tz + 0.47f * scale, 0.08f * scale, 0.06f * scale, 0.04f * scale, rotY, 0.08f, 0.95f, 0.52f, 1f, 0.85f)
-                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.12f * scale, ty + 0.03f * scale, tz + 0.47f * scale, 0.08f * scale, 0.06f * scale, 0.04f * scale, rotY, 0.0f, 0.85f, 1.0f, 1f, blink)
+                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.36f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.08f, 0.95f, 0.52f, 1f, 0.85f)
+                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.12f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.0f, 0.85f, 1.0f, 1f, blink)
                 val losEmissive = if (faultLed) blink else 0.05f
-                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.12f * scale, ty + 0.03f * scale, tz + 0.47f * scale, 0.08f * scale, 0.06f * scale, 0.04f * scale, rotY, 0.95f, 0.18f, 0.18f, 1f, losEmissive)
-                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.36f * scale, ty + 0.03f * scale, tz + 0.47f * scale, 0.08f * scale, 0.06f * scale, 0.04f * scale, rotY, 0.1f, 0.9f * signalQuality, 0.95f, 1f, 0.7f)
+                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.12f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.95f, 0.18f, 0.18f, 1f, losEmissive)
+                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.36f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.1f, 0.9f * signalQuality, 0.95f, 1f, 0.7f)
 
-                // Color-Coded SC-APC Fiber, WAN & LAN RJ45 Ports
-                shader.drawMesh(MeshLibrary.unitCube, tx - 0.42f * scale, ty - 0.07f * scale, tz + 0.47f * scale, 0.14f * scale, 0.09f * scale, 0.04f * scale, rotY, 0.1f, 0.8f, 0.35f)
-                shader.drawMesh(MeshLibrary.unitCube, tx - 0.18f * scale, ty - 0.07f * scale, tz + 0.47f * scale, 0.16f * scale, 0.09f * scale, 0.04f * scale, rotY, 0.15f, 0.55f, 0.95f)
-                shader.drawMesh(MeshLibrary.unitCube, tx + 0.06f * scale, ty - 0.07f * scale, tz + 0.47f * scale, 0.16f * scale, 0.09f * scale, 0.04f * scale, rotY, 0.95f, 0.72f, 0.15f)
-                shader.drawMesh(MeshLibrary.unitCube, tx + 0.30f * scale, ty - 0.07f * scale, tz + 0.47f * scale, 0.16f * scale, 0.09f * scale, 0.04f * scale, rotY, 0.95f, 0.72f, 0.15f)
+                // Shrouded Color-Coded SC-APC Fiber, WAN & LAN RJ45 Ports
+                shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.42f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.14f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.1f, 0.8f, 0.35f)
+                shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.18f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.16f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.15f, 0.55f, 0.95f)
+                shader.drawMesh(MeshLibrary.meshConnectorJst, tx + 0.06f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.16f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.95f, 0.72f, 0.15f)
+                shader.drawMesh(MeshLibrary.meshConnectorJst, tx + 0.30f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.16f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.95f, 0.72f, 0.15f)
             }
         }
     }

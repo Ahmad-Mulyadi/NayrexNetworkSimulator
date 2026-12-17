@@ -377,7 +377,17 @@ fun UpgradeBoardModal(
     vm: GameViewModel,
     onClose: () -> Unit
 ) {
-    val tabs = listOf("Kantor", "Alat Servis", "PC & Hardware", "Staf", "Jaringan", "Ekspansi", "Dekorasi")
+    val tabs = listOf(
+        "Meja & Bengkel",
+        "Display & Jaringan",
+        "Hiasan Dinding",
+        "Penerangan",
+        "Dekorasi Ruang",
+        "PC & Hardware",
+        "Staf",
+        "Area & OLT",
+        "Ekspansi & Armada"
+    )
     var selectedTab by remember { mutableIntStateOf(0) }
     val previewRenderer = remember { UpgradePreviewRenderer() }
     var previewGlView by remember { mutableStateOf<GLSurfaceView?>(null) }
@@ -564,16 +574,19 @@ fun UpgradeBoardModal(
             // RIGHT PANEL: Category Items List
             Box(modifier = Modifier.weight(0.54f).fillMaxHeight()) {
                 when (selectedTab) {
-                    0, 1, 6 -> {
+                    0, 1, 2, 3, 4 -> {
                         val cat = when (selectedTab) {
-                            0 -> FurnitureCategory.OPERATIONAL
-                            1 -> FurnitureCategory.EQUIPMENT
-                            else -> FurnitureCategory.DECOR
+                            0 -> FurnitureCategory.WORKSHOP_FURNITURE
+                            1 -> FurnitureCategory.NETWORK_DISPLAY
+                            2 -> FurnitureCategory.WALL_DECOR
+                            3 -> FurnitureCategory.LIGHTING
+                            else -> FurnitureCategory.OFFICE_DECOR
                         }
                         val itemsList = FurnitureType.entries.filter { it.category == cat }
+                        val allowRepeats = cat == FurnitureCategory.WALL_DECOR || cat == FurnitureCategory.OFFICE_DECOR || cat == FurnitureCategory.LIGHTING
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             items(itemsList) { furn ->
-                                val owned = state.furniture.any { it.type == furn }
+                                val owned = state.furniture.any { it.type == furn } && !allowRepeats && furn != FurnitureType.TECH_DESK && furn != FurnitureType.SUPPLY_RACK
                                 val previewTarget = UpgradePreviewTarget(
                                     id = "furn_${furn.name}",
                                     title = furn.displayName,
@@ -584,18 +597,20 @@ fun UpgradeBoardModal(
                                     benefitsSummary = furn.bonusDesc,
                                     requirementSummary = "Min Kantor Lv.${furn.minOfficeLevel}",
                                     price = furn.cost,
-                                    owned = owned && cat != FurnitureCategory.DECOR
+                                    owned = owned
                                 )
                                 UpgradePaperItemCard(
                                     title = furn.displayName,
                                     description = "${furn.bonusDesc} (Lv.${furn.minOfficeLevel})",
                                     icon = when (cat) {
-                                        FurnitureCategory.OPERATIONAL -> Icons.Default.Computer
-                                        FurnitureCategory.EQUIPMENT -> Icons.Default.Build
-                                        FurnitureCategory.DECOR -> Icons.Default.Weekend
+                                        FurnitureCategory.WORKSHOP_FURNITURE -> Icons.Default.Computer
+                                        FurnitureCategory.NETWORK_DISPLAY -> Icons.Default.Router
+                                        FurnitureCategory.WALL_DECOR -> Icons.Default.Dashboard
+                                        FurnitureCategory.LIGHTING -> Icons.Default.Lightbulb
+                                        FurnitureCategory.OFFICE_DECOR -> Icons.Default.Weekend
                                     },
                                     selected = selectedPreview.id == previewTarget.id,
-                                    owned = owned && cat != FurnitureCategory.DECOR,
+                                    owned = owned,
                                     priceText = formatRupiah(furn.cost),
                                     onSelect = { selectedPreview = previewTarget },
                                     onBuy = {
@@ -606,7 +621,7 @@ fun UpgradeBoardModal(
                             }
                         }
                     }
-                    2 -> {
+                    5 -> {
                         // PC Tier + Hardware Tool Previews
                         val hardwareEntries = listOf(
                             Triple("ROUTER", "Router Dual-Band Nayrex", "Percepat instalasi & kalibrasi WiFi pelanggan"),
@@ -671,7 +686,7 @@ fun UpgradeBoardModal(
                             }
                         }
                     }
-                    3 -> {
+                    6 -> {
                         val candidates = listOf(
                             "Rizky Pratama" to EmployeeRole.INSTALL_TECH,
                             "Bima Sakti" to EmployeeRole.SERVICE_TECH,
@@ -696,7 +711,7 @@ fun UpgradeBoardModal(
                             }
                         }
                     }
-                    4 -> {
+                    7 -> {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             items(ServiceZone.entries) { z ->
                                 val unlocked = z in state.unlockedZones
@@ -954,7 +969,8 @@ fun CashierOverlay(
         subtitle = "Terima tunai / QRIS Nayrex atau verifikasi transfer masuk",
         balanceText = formatRupiah(state.balance),
         onClose = onClose,
-        closeTestTag = "close_cashier_button"
+        closeTestTag = "close_cashier_button",
+        dismissOnOutsideClick = false
     ) {
         Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(modifier = Modifier.weight(1f)) {
@@ -1543,10 +1559,10 @@ fun EndOfDayReportModal(
                             Button(
                                 onClick = onEndDay,
                                 colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                                 modifier = Modifier.testTag("end_day_button")
                             ) {
-                                Text("Hari Berikutnya", fontWeight = FontWeight.ExtraBold)
+                                Text("Selanjutnya", fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }

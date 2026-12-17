@@ -30,9 +30,11 @@ enum class OfficeLevel(
 }
 
 enum class FurnitureCategory(val label: String) {
-    OPERATIONAL("Operasional"),
-    EQUIPMENT("Alat Servis"),
-    DECOR("Dekorasi & Perabot")
+    WALL_DECOR("Hiasan Dinding"),
+    WORKSHOP_FURNITURE("Perabot Bengkel"),
+    LIGHTING("Pencahayaan"),
+    OFFICE_DECOR("Dekorasi Ruang"),
+    NETWORK_DISPLAY("Display Jaringan")
 }
 
 enum class FurnitureType(
@@ -45,22 +47,30 @@ enum class FurnitureType(
     val category: FurnitureCategory,
     val bonusDesc: String
 ) {
-    PC_DESK("Meja Komputer Nayrex OS", 2_500_000L, 1, 1.45f, 0.85f, "Buka Komputer Nayrex OS", FurnitureCategory.OPERATIONAL, "Akses penuh sistem administrasi & tagihan."),
-    REPAIR_BENCH("Meja Servis Perangkat", 2_200_000L, 1, 1.75f, 0.90f, "Mulai Servis / Perakitan 3D", FurnitureCategory.EQUIPMENT, "Meja ESD dengan papan perkakas & alat uji router."),
-    SUPPLY_RACK("Rak Perlengkapan & Stok", 1_200_000L, 1, 1.35f, 0.60f, "Kelola Stok Perangkat", FurnitureCategory.OPERATIONAL, "Menyimpan router, kabel fiber, dan konektor."),
-    CASHIER_COUNTER("Konter Display & Kasir", 3_000_000L, 1, 2.0f, 0.78f, "Buka Konter Kasir & QRIS", FurnitureCategory.OPERATIONAL, "Layani pembayaran tunai, QRIS, & verifikasi."),
-    WAITING_CHAIRS("Kursi Tunggu Tambahan", 950_000L, 1, 1.8f, 0.65f, "Area Tunggu Pelanggan", FurnitureCategory.DECOR, "Pelanggan lebih sabar menunggu antrean."),
-    LED_WORK_LAMP("Lampu Kerja LED Meja", 1_100_000L, 1, 0.45f, 0.45f, "Pencahayaan Meja Kerja", FurnitureCategory.EQUIPMENT, "Servis & kalibrasi 3D lebih cepat & akurat."),
-    WALL_PLANT("Tanaman Hias Kantor", 650_000L, 1, 0.55f, 0.55f, "Dekorasi Ruangan Asri", FurnitureCategory.DECOR, "Ruang tunggu lebih segar, kepuasan +5%."),
-    PROMO_BOARD("Papan Jadwal & Promo", 1_400_000L, 1, 1.2f, 0.25f, "Cek Jadwal & Orderan", FurnitureCategory.DECOR, "Menarik +10% peluang pelanggan baru."),
-    STANDING_FAN("Kipas Angin & Pendingin", 850_000L, 2, 0.55f, 0.55f, "Sirkulasi Udara Kantor", FurnitureCategory.DECOR, "Kenyamanan ruang kerja & kesabaran tamu +10%."),
-    TECH_DESK("Meja Kerja Teknisi", 2_800_000L, 2, 1.35f, 0.78f, "Atur Tugas Teknisi", FurnitureCategory.OPERATIONAL, "Slot meja tambahan untuk pegawai teknis."),
-    SERVER_RACK("Rak Server & OLT Core", 8_500_000L, 2, 0.95f, 0.95f, "Pantau Server & Bandwidth", FurnitureCategory.EQUIPMENT, "Menambah keandalan jaringan & kapasitas OLT."),
-    CUSTOMER_SOFA("Sofa Tamu VIP", 2_400_000L, 2, 1.85f, 0.85f, "Sambut Pelanggan VIP", FurnitureCategory.DECOR, "Meningkatkan reputasi & nilai kesepakatan bisnis."),
-    MEETING_TABLE("Meja Rapat & Briefing", 5_500_000L, 3, 2.3f, 1.25f, "Evaluasi Kinerja Tim", FurnitureCategory.OPERATIONAL, "Produktivitas pegawai meningkat saat briefing."),
-    MANAGER_DESK("Meja Manajer Operasional", 6_500_000L, 3, 1.6f, 0.9f, "Buka Strategi Manajemen", FurnitureCategory.OPERATIONAL, "Mendukung manajer operasional & admin."),
-    CCTV_CAMERA("Kamera CCTV Kantor", 1_800_000L, 2, 0.4f, 0.4f, "Pantau Sudut CCTV", FurnitureCategory.EQUIPMENT, "Aktifkan pantauan keamanan kamera CCTV."),
-    WALL_LOGO("Neon Sign Nayrex Network", 2_100_000L, 2, 2.2f, 0.2f, "Branding Kantor Resmi", FurnitureCategory.DECOR, "Logo Nayrex bercahaya di dinding kantor.")
+    PC_DESK("Meja Komputer Nayrex OS", 2_500_000L, 1, 1.45f, 0.85f, "Buka Komputer Nayrex OS", FurnitureCategory.WORKSHOP_FURNITURE, "Akses penuh sistem administrasi & tagihan."),
+    REPAIR_BENCH("Meja Servis Perangkat", 2_200_000L, 1, 1.75f, 0.90f, "Mulai Servis / Perakitan 3D", FurnitureCategory.WORKSHOP_FURNITURE, "Meja ESD dengan papan perkakas & alat uji router."),
+    SUPPLY_RACK("Rak Perlengkapan & Stok", 1_200_000L, 1, 1.35f, 0.60f, "Kelola Stok Perangkat", FurnitureCategory.NETWORK_DISPLAY, "Menyimpan router, kabel fiber, dan konektor."),
+    CASHIER_COUNTER("Konter Display & Kasir", 3_000_000L, 1, 2.0f, 0.78f, "Buka Konter Kasir & QRIS", FurnitureCategory.WORKSHOP_FURNITURE, "Layani pembayaran tunai, QRIS, & verifikasi."),
+    WAITING_CHAIRS("Kursi Tunggu Tambahan", 950_000L, 1, 1.8f, 0.65f, "Area Tunggu Pelanggan", FurnitureCategory.OFFICE_DECOR, "Pelanggan lebih sabar menunggu antrean."),
+    LED_WORK_LAMP("Lampu Kerja LED Meja", 1_100_000L, 1, 0.45f, 0.45f, "Pencahayaan Meja Kerja", FurnitureCategory.LIGHTING, "Servis & kalibrasi 3D lebih cepat & akurat."),
+    WALL_PLANT("Tanaman Hias Kantor", 650_000L, 1, 0.55f, 0.55f, "Dekorasi Ruangan Asri", FurnitureCategory.OFFICE_DECOR, "Ruang tunggu lebih segar, kepuasan +5%."),
+    PROMO_BOARD("Papan Jadwal & Promo", 1_400_000L, 1, 1.2f, 0.25f, "Cek Jadwal & Orderan", FurnitureCategory.WALL_DECOR, "Menarik +10% peluang pelanggan baru."),
+    STANDING_FAN("Kipas Angin & Pendingin", 850_000L, 2, 0.55f, 0.55f, "Sirkulasi Udara Kantor", FurnitureCategory.OFFICE_DECOR, "Kenyamanan ruang kerja & kesabaran tamu +10%."),
+    TECH_DESK("Meja Kerja Teknisi", 2_800_000L, 2, 1.35f, 0.78f, "Atur Tugas Teknisi", FurnitureCategory.WORKSHOP_FURNITURE, "Slot meja tambahan untuk pegawai teknis."),
+    SERVER_RACK("Rak Server & OLT Core", 8_500_000L, 2, 0.95f, 0.95f, "Pantau Server & Bandwidth", FurnitureCategory.NETWORK_DISPLAY, "Menambah keandalan jaringan & kapasitas OLT."),
+    CUSTOMER_SOFA("Sofa Tamu VIP", 2_400_000L, 2, 1.85f, 0.85f, "Sambut Pelanggan VIP", FurnitureCategory.OFFICE_DECOR, "Meningkatkan reputasi & nilai kesepakatan bisnis."),
+    MEETING_TABLE("Meja Rapat & Briefing", 5_500_000L, 3, 2.3f, 1.25f, "Evaluasi Kinerja Tim", FurnitureCategory.WORKSHOP_FURNITURE, "Produktivitas pegawai meningkat saat briefing."),
+    MANAGER_DESK("Meja Manajer Operasional", 6_500_000L, 3, 1.6f, 0.9f, "Buka Strategi Manajemen", FurnitureCategory.WORKSHOP_FURNITURE, "Mendukung manajer operasional & admin."),
+    CCTV_CAMERA("Kamera CCTV Kantor", 1_800_000L, 2, 0.4f, 0.4f, "Pantau Sudut CCTV", FurnitureCategory.NETWORK_DISPLAY, "Aktifkan pantauan keamanan kamera CCTV."),
+    WALL_LOGO("Neon Sign Nayrex Network", 2_100_000L, 2, 2.2f, 0.2f, "Branding Kantor Resmi", FurnitureCategory.LIGHTING, "Logo Nayrex bercahaya di dinding kantor."),
+    WALL_CLOCK("Jam Dinding Bengkel", 480_000L, 1, 0.50f, 0.18f, "Cek Waktu Kerja", FurnitureCategory.WALL_DECOR, "Jam dinding presisi membantu disiplin shift."),
+    ISP_CALENDAR("Kalender & Jadwal Teknisi", 390_000L, 1, 0.70f, 0.18f, "Cek Kalender Promo", FurnitureCategory.WALL_DECOR, "Memantau jadwal perawatan rutin jaringan."),
+    TECH_CERTIFICATE("Sertifikat Teknisi Fiber", 1_250_000L, 1, 0.75f, 0.18f, "Lisensi Resmi Teknisi", FurnitureCategory.WALL_DECOR, "Sertifikat FOA resmi menaikkan kepercayaan +6%."),
+    COMPONENT_DRAWER("Laci Komponen SMD", 1_550_000L, 1, 0.95f, 0.52f, "Cek Sparepart PCB", FurnitureCategory.WORKSHOP_FURNITURE, "Menyimpan kapasitor, resistor & IC cadangan."),
+    TOOL_CABINET("Lemari Perkakas Teknisi", 2_350_000L, 2, 1.15f, 0.55f, "Peralatan Bengkel Lengkap", FurnitureCategory.WORKSHOP_FURNITURE, "Obeng presisi, solder uap & alat ukur tersimpan rapi."),
+    WORKSHOP_RUG("Karpet ESD Ruang Tamu", 780_000L, 1, 1.95f, 1.35f, "Alas Ruang Tunggu", FurnitureCategory.OFFICE_DECOR, "Mempercantik ruang servis dan meredam listrik statis."),
+    PENDANT_LIGHT("Lampu Gantung Bengkel LED", 1_650_000L, 2, 1.10f, 0.45f, "Penerangan Ruang Servis", FurnitureCategory.LIGHTING, "Pencahayaan merata saat pemeriksaan komponen kecil."),
+    ROUTER_SHOWCASE("Etalase Router & Modem", 2_900_000L, 2, 1.45f, 0.58f, "Showcase Paket WiFi", FurnitureCategory.NETWORK_DISPLAY, "Display unit router WiFi 6 dan ONT bagi pelanggan.")
 }
 
 @Keep
@@ -198,6 +208,76 @@ data class NpcCustomerAgent(
     val waitTicks: Int = 0
 )
 
+enum class RouterVariant(val label: String, val antennaCount: Int) {
+    DUAL_ANTENNA("Router Home Dual-Antena", 2),
+    QUAD_ANTENNA("Router WiFi 6 Quad-Antena", 4),
+    MESH_SIX_ANTENNA("Router Mesh Bisnis 6-Antena", 6)
+}
+
+enum class ScrewHeadType(val label: String) {
+    PHILLIPS("Baut Plus (+)"),
+    FLAT("Baut Minus (-)")
+}
+
+@Keep
+data class ScrewBoltState(
+    val id: String = "s0",
+    val headType: ScrewHeadType = ScrewHeadType.PHILLIPS,
+    val localX: Float = -0.54f,
+    val localZ: Float = -0.32f,
+    val removed: Boolean = false,
+    val turnProgress: Float = 0f
+)
+
+enum class ComponentKind(val label: String, val spareCost: Long, val healthyReading: String, val damagedReading: String) {
+    CAPACITOR_470UF("Kapasitor 470µF 16V", 18_000L, "4.98 V DC", "0.02 Ω (SHORT)"),
+    RESISTOR_220("Resistor 220 Ω (Merah-Merah-Cokelat)", 5_000L, "220 Ω", "OL (Putus)"),
+    RESISTOR_2K2("Resistor 2.2 kΩ (Merah-Merah-Merah)", 6_000L, "2.20 kΩ", "9.85 MΩ (Rusak)"),
+    IC_WIFI_SOC("IC Regulator & WiFi SoC", 65_000L, "12.0 V DC", "0.14 V (Drop)"),
+    CONNECTOR_DC_LAN("Konektor Jack DC / WAN", 22_000L, "12.0 V DC", "0.00 V (Lepas)")
+}
+
+enum class PcbComponentState {
+    NORMAL,
+    DAMAGED,
+    REMOVED,
+    REPLACED
+}
+
+@Keep
+data class PcbComponentItem(
+    val id: String = "cmp_1",
+    val kind: ComponentKind = ComponentKind.CAPACITOR_470UF,
+    val code: String = "C12",
+    val localX: Float = 0.28f,
+    val localZ: Float = 0.14f,
+    val state: PcbComponentState = PcbComponentState.NORMAL
+) {
+    val label: String
+        get() = "$code • ${kind.label.substringBefore(" (")}"
+}
+
+enum class MultimeterMode(val label: String, val dialDeg: Float, val unitLabel: String) {
+    OFF("OFF", 0f, ""),
+    DC_VOLTS("DC V (Volt)", 52f, "V"),
+    RESISTANCE("Ω (Ohm)", -52f, "Ω"),
+    CONTINUITY("Buzzer (•)))", -104f, "Ω")
+}
+
+fun defaultRouterScrews(): List<ScrewBoltState> = listOf(
+    ScrewBoltState("s1", ScrewHeadType.PHILLIPS, -0.54f, -0.32f, false, 0f),
+    ScrewBoltState("s2", ScrewHeadType.PHILLIPS, 0.54f, -0.32f, false, 0f),
+    ScrewBoltState("s3", ScrewHeadType.FLAT, -0.54f, 0.32f, false, 0f),
+    ScrewBoltState("s4", ScrewHeadType.PHILLIPS, 0.54f, 0.32f, false, 0f)
+)
+
+fun defaultPcbComponents(damagedId: String = "cmp_cap"): List<PcbComponentItem> = listOf(
+    PcbComponentItem("cmp_cap", ComponentKind.CAPACITOR_470UF, "C12", 0.30f, 0.15f, if (damagedId == "cmp_cap") PcbComponentState.DAMAGED else PcbComponentState.NORMAL),
+    PcbComponentItem("cmp_r220", ComponentKind.RESISTOR_220, "R04", 0.12f, -0.18f, if (damagedId == "cmp_r220") PcbComponentState.DAMAGED else PcbComponentState.NORMAL),
+    PcbComponentItem("cmp_r2k2", ComponentKind.RESISTOR_2K2, "R11", -0.05f, 0.22f, if (damagedId == "cmp_r2k2") PcbComponentState.DAMAGED else PcbComponentState.NORMAL),
+    PcbComponentItem("cmp_ic", ComponentKind.IC_WIFI_SOC, "U1", -0.24f, -0.02f, if (damagedId == "cmp_ic") PcbComponentState.DAMAGED else PcbComponentState.NORMAL)
+)
+
 @Keep
 data class RepairWorkState(
     val activeTool: WorkbenchTool = WorkbenchTool.OBENG,
@@ -211,7 +291,18 @@ data class RepairWorkState(
     val cableTested: Boolean = false,
     val fiberCleaned: Boolean = false,
     val reassembled: Boolean = false,
-    val solderTempC: Int = 340
+    val solderTempC: Int = 340,
+    val routerVariant: RouterVariant = RouterVariant.QUAD_ANTENNA,
+    val screws: List<ScrewBoltState> = defaultRouterScrews(),
+    val selectedScrewIndex: Int = 0,
+    val screwAnimPhase: Float = 0f,
+    val components: List<PcbComponentItem> = defaultPcbComponents(),
+    val selectedComponentId: String? = null,
+    val multimeterMode: MultimeterMode = MultimeterMode.DC_VOLTS,
+    val measuredTargetId: String? = null,
+    val lcdDisplayText: String = "0.00 V",
+    val measuringActive: Boolean = false,
+    val sparePartsCostAccumulated: Long = 0L
 )
 
 enum class MinigameType(
@@ -369,6 +460,16 @@ enum class MinigameType(
             "3. Target redaman sehat untuk pelanggan rumahan adalah -15 s.d -22 dBm."
         ),
         "Semakin kecil selisih redaman dari -16 dBm, semakin stabil internet pelanggan."
+    ),
+    MULTIMETER_QUIZ(
+        "Uji Baca Multimeter",
+        "Ukur resistor, kapasitor & tegangan lalu tebak nilai satuannya",
+        listOf(
+            "1. Ω = Ohm (satuan dasar), kΩ = Kilo-Ohm (×1.000 Ω), MΩ = Mega-Ohm (×1.000.000 Ω), V = Volt.",
+            "2. Putar selektor Multimeter ke Ω untuk Resistor atau DC V untuk Tegangan Power.",
+            "3. Sentuhkan probe merah & hitam ke titik uji lalu pilih nilai pembacaan yang tepat."
+        ),
+        "Gelang warna Merah-Merah-Merah artinya 2.2 kΩ (2.200 Ohm)!"
     )
 }
 
@@ -956,6 +1057,7 @@ fun defaultInitialJobs(): List<JobOrder> = listOf(
             MinigameType.ROUTER_TROUBLESHOOTING,
             MinigameType.CLEANING_DUST,
             MinigameType.PCB_DIAGNOSTIC,
+            MinigameType.MULTIMETER_QUIZ,
             MinigameType.COMPONENT_REPLACE,
             MinigameType.SOLDERING,
             MinigameType.FIBER_MAINTENANCE,

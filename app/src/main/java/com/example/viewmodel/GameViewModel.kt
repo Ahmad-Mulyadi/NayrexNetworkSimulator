@@ -272,6 +272,7 @@ class GameViewModel(
                 audioManager.voiceVolume = s.voiceVolume
                 audioManager.sfxVolume = s.sfxVolume
                 audioManager.musicVolume = s.musicVolume
+                audioManager.ambienceVolume = s.ambienceVolume
             }
         }
         viewModelScope.launch {
@@ -552,6 +553,7 @@ class GameViewModel(
         val hw = _gameState.value.officeLevel.halfWidth
         val doorX = -hw + 0.05f
         val doorZ = 0.20f
+        val prevDoorOpen = _doorOpenAngle.value > 5f
         var doorNeedsOpen = false
 
         val list = _npcAgents.value.toMutableList()
@@ -587,8 +589,7 @@ class GameViewModel(
                     val nx = (npc.x + 0.48f).coerceAtMost(doorX - 0.15f)
                     if (nx >= doorX - 0.35f) {
                         doorNeedsOpen = true
-                        audioManager.playSfx(SoundEffect.DOOR_CHIME)
-                        setTransientCameraFocus(CameraFocusMode.DOOR, 1800L)
+                        // Camera stays steady at isometric overview — never snaps/zooms to door
                         iterator.set(npc.copy(x = doorX + 0.10f, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, state = NpcState.ENTERING))
                     } else {
                         iterator.set(npc.copy(x = nx, yaw = 90f, walkPhase = npc.walkPhase + 1.4f))
@@ -619,11 +620,19 @@ class GameViewModel(
                 NpcState.INTERACTING -> {
                     if (npc.waitTicks == 1) {
                         val line = if (npc.intentRepair) {
-                            "Permisi Mas Derrex, saya ${npc.name}, mau servis router ini & bayar tagihan."
+                            "Permisi Mas Derrex, saya ${npc.name}, mau servis router ini dan bayar tagihan."
                         } else {
                             "Halo kasir Nayrex! Saya ${npc.name}, mau bayar langganan WiFi bulan ini."
                         }
                         postBanner("${npc.name} di Konter Kasir: $line")
+                        if (_sceneMode.value == GameSceneMode.OFFICE_25D &&
+                            _activeModal.value == ActiveModal.NONE &&
+                            _activeDialogue.value == null &&
+                            _lastJobGrade.value == null &&
+                            !_gameState.value.showEndOfDayReport
+                        ) {
+                            audioManager.speakDialogue(line, if (npc.isFemale) "customer_female" else "customer_male")
+                        }
                     }
                     if (npc.waitTicks >= 4) {
                         iterator.set(npc.copy(state = NpcState.TRANSACTION, waitTicks = 0))
@@ -683,6 +692,9 @@ class GameViewModel(
                 }
             }
         }
+        if (doorNeedsOpen && !prevDoorOpen) {
+            audioManager.playSfx(SoundEffect.DOOR_CHIME)
+        }
         _npcAgents.value = list
         _doorOpenAngle.value = if (doorNeedsOpen) 82f else 0f
     }
@@ -701,6 +713,158 @@ class GameViewModel(
 
     fun updateRepairWorkState(transform: (RepairWorkState) -> RepairWorkState) {
         _repairWorkState.update(transform)
+    }
+
+    private fun buildRepairWorkStateForJob(job: JobOrder?): RepairWorkState {
+        val variant = when (job?.packageId) {
+            "pkg_vip", "pkg_pro" -> RouterVariant.MESH_SIX_ANTENNA
+            "pkg_family" -> RouterVariant.QUAD_ANTENNA
+            else -> RouterVariant.DUAL_ANTENNA
+        }
+        val needsCleaning = job?.deviceCondition == DeviceCondition.DIRTY || job?.deviceCondition == DeviceCondition.FAULTY_COMPONENT
+        val hasFault = job?.deviceCondition == DeviceCondition.FAULTY_COMPONENT
+        return RepairWorkState(
+            activeTool = WorkbenchTool.OBENG,
+            routerVariant = variant,
+            screws = defaultRouterScrews(),
+            components = defaultPcbComponents(damagedId = if (hasFault) "cmp_cap" else ""),
+            dustCleaned = !needsCleaning
+        )
+    }
+
+    fun selectScrewBolt(index: Int) {
+        _repairWorkState.update { st ->
+            if (index !in st.screws.indices) st else st.copy(selectedScrewIndex = index)
+        }
+    }
+
+    fun turnSelectedScrewBolt(delta: Float = 0.52f) {
+        var didDrop = false
+        _repairWorkState.update { st ->
+            val idx = st.selectedScrewIndex.coerceIn(0, (st.screws.size - 1).coerceAtLeast(0))
+            val target = st.screws.getOrNull(idx) ?: return@update st
+            if (target.removed) return@update st
+            val nextProg = (target.turnProgress + delta).coerceIn(0f, 1f)
+            val nowRemoved = nextProg >= 0.99f
+            if (nowRemoved) didDrop = true
+            val updated = st.screws.mapIndexed { i, bolt ->
+                if (i == idx) bolt.copy(turnProgress = nextProg, removed = nowRemoved) else bolt
+            }
+            val removedCount = updated.count { it.removed }
+            val nextIdx = if (nowRemoved) updated.indexOfFirst { !it.removed }.takeIf { it >= 0 } ?: idx else idx
+            st.copy(
+                activeTool = WorkbenchTool.OBENG,
+                screws = updated,
+                screwsRemoved = removedCount,
+                selectedScrewIndex = nextIdx
+            )
+        }
+        audioManager.playSfx(if (didDrop) SoundEffect.BOLT_DROP_TRAY else SoundEffect.SCREW_TURN)
+    }
+
+    fun toggleRouterLid(open: Boolean) {
+        audioManager.playSfx(SoundEffect.CASING_SNAP)
+        _repairCoverOpen.value = open
+        _repairWorkState.update { it.copy(lidRemoved = open) }
+    }
+
+    fun setMultimeterMode(mode: MultimeterMode) {
+        audioManager.playSfx(SoundEffect.METER_DIAL)
+        val defaultText = when (mode) {
+            MultimeterMode.DC_VOLTS -> "0.00 V"
+            MultimeterMode.RESISTANCE -> "0L Ω"
+            MultimeterMode.CONTINUITY -> "BEEP"
+            MultimeterMode.OFF -> "---"
+        }
+        _repairWorkState.update {
+            it.copy(
+                activeTool = WorkbenchTool.MULTIMETER,
+                multimeterMode = mode,
+                lcdDisplayText = defaultText,
+                measuringActive = false
+            )
+        }
+    }
+
+    fun measurePcbComponent(componentId: String): String {
+        val st = _repairWorkState.value
+        val comp = st.components.firstOrNull { it.id == componentId } ?: return "0L"
+        val isDamaged = comp.state == PcbComponentState.DAMAGED
+        val reading = when (st.multimeterMode) {
+            MultimeterMode.DC_VOLTS -> when {
+                isDamaged -> "0.18 V"
+                comp.kind == ComponentKind.IC_WIFI_SOC -> "3.31 V"
+                comp.kind == ComponentKind.CAPACITOR_470UF -> "11.9 V"
+                else -> "5.02 V"
+            }
+            MultimeterMode.RESISTANCE -> when {
+                isDamaged -> "SHORT 0.1Ω"
+                comp.kind == ComponentKind.RESISTOR_220 -> "220.4 Ω"
+                comp.kind == ComponentKind.RESISTOR_2K2 -> "2.19 kΩ"
+                else -> "4.72 kΩ"
+            }
+            MultimeterMode.CONTINUITY -> if (isDamaged) "SHORT BEEP!" else "OPEN 0L"
+            MultimeterMode.OFF -> "OFF"
+        }
+        audioManager.playSfx(
+            if (st.multimeterMode == MultimeterMode.CONTINUITY || !isDamaged) SoundEffect.ROUTER_BEEP else SoundEffect.UI_CLICK
+        )
+        _repairWorkState.update {
+            it.copy(
+                activeTool = WorkbenchTool.MULTIMETER,
+                measuredTargetId = componentId,
+                selectedComponentId = componentId,
+                measuringActive = true,
+                lcdDisplayText = reading
+            )
+        }
+        return reading
+    }
+
+    fun selectPcbComponent(componentId: String) {
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        _repairWorkState.update { it.copy(selectedComponentId = componentId) }
+    }
+
+    fun removeSelectedComponent() {
+        val targetId = _repairWorkState.value.selectedComponentId ?: return
+        audioManager.playSfx(SoundEffect.WIRE_SNIP)
+        _repairWorkState.update { st ->
+            st.copy(
+                activeTool = WorkbenchTool.SOLDER,
+                components = st.components.map { c ->
+                    if (c.id == targetId) c.copy(state = PcbComponentState.REMOVED) else c
+                }
+            )
+        }
+    }
+
+    fun installReplacementComponent(componentId: String, spareCost: Long, isLearn: Boolean): Boolean {
+        if (!isLearn && spareCost > 0L) {
+            val bal = _gameState.value.balance
+            if (bal < spareCost) {
+                postBanner("Saldo kurang untuk membeli komponen pengganti (${formatRupiah(spareCost)})!")
+                return false
+            }
+            _gameState.update { st ->
+                st.copy(
+                    balance = st.balance - spareCost,
+                    todayExpenses = st.todayExpenses + spareCost
+                )
+            }
+        }
+        audioManager.playSfx(SoundEffect.CASING_SNAP)
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        _repairWorkState.update { st ->
+            st.copy(
+                activeTool = WorkbenchTool.SOLDER,
+                components = st.components.map { c ->
+                    if (c.id == componentId) c.copy(state = PcbComponentState.REPLACED) else c
+                },
+                sparePartsCostAccumulated = st.sparePartsCostAccumulated + (if (isLearn) 0L else spareCost)
+            )
+        }
+        return true
     }
 
     private fun zoneToLocation(zone: ServiceZone): FieldLocationType = when (zone) {
@@ -806,7 +970,7 @@ class GameViewModel(
                 _activePose.value = "cashier"
                 _activeModal.value = ActiveModal.CASHIER
             }
-            FurnitureType.SUPPLY_RACK -> {
+            FurnitureType.SUPPLY_RACK, FurnitureType.COMPONENT_DRAWER, FurnitureType.TOOL_CABINET -> {
                 onTutorialObjectTapped("RACK")
                 _activePose.value = "idle"
                 _activeModal.value = ActiveModal.INVENTORY_RACK
@@ -829,7 +993,9 @@ class GameViewModel(
                 _cctvMode.value = !_cctvMode.value
                 postBanner(if (_cctvMode.value) "Kamera CCTV Kantor aktif" else "Kamera kembali ke tampilan isometrik")
             }
-            FurnitureType.WALL_PLANT, FurnitureType.STANDING_FAN, FurnitureType.WALL_LOGO -> {
+            FurnitureType.WALL_PLANT, FurnitureType.STANDING_FAN, FurnitureType.WALL_LOGO,
+            FurnitureType.WALL_CLOCK, FurnitureType.ISP_CALENDAR, FurnitureType.TECH_CERTIFICATE,
+            FurnitureType.WORKSHOP_RUG, FurnitureType.PENDANT_LIGHT, FurnitureType.ROUTER_SHOWCASE -> {
                 postBanner("${type.displayName}: ${type.bonusDesc}")
             }
             null -> Unit
@@ -1087,10 +1253,7 @@ class GameViewModel(
         _repairSignalQuality.value = 0.42f
         _repairCoverOpen.value = false
         _repairLedFault.value = true
-        _repairWorkState.value = RepairWorkState(
-            activeTool = WorkbenchTool.OBENG,
-            dustCleaned = job.deviceCondition != DeviceCondition.DIRTY && job.deviceCondition != DeviceCondition.FAULTY_COMPONENT
-        )
+        _repairWorkState.value = buildRepairWorkStateForJob(job)
         _cameraFocusMode.value = CameraFocusMode.WORKBENCH
         _sceneMode.value = GameSceneMode.REPAIR_3D
     }
@@ -1154,11 +1317,12 @@ class GameViewModel(
 
     fun chooseInstallSpotAndStartMinigames(spotName: String) {
         val fs = _fieldSession.value ?: return
+        val job = _gameState.value.jobs.firstOrNull { it.id == fs.jobId }
         _fieldSession.value = fs.copy(chosenSpot = spotName, stepIndex = 2, minigameIndex = 0)
         _repairSignalQuality.value = 0.42f
         _repairCoverOpen.value = false
         _repairLedFault.value = true
-        _repairWorkState.value = RepairWorkState(activeTool = WorkbenchTool.OBENG)
+        _repairWorkState.value = buildRepairWorkStateForJob(job)
         _cameraFocusMode.value = CameraFocusMode.WORKBENCH
         _activePose.value = "repairing"
         _sceneMode.value = GameSceneMode.REPAIR_3D
@@ -1548,8 +1712,8 @@ class GameViewModel(
                     val seq = when (cond) {
                         DeviceCondition.DIRTY -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.CLEANING_DUST, MinigameType.INTERNET_TESTING)
                         DeviceCondition.BROKEN_CONNECTOR -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.CONNECTOR_CRIMP, MinigameType.CABLE_TEST, MinigameType.INTERNET_TESTING)
-                        DeviceCondition.FAULTY_COMPONENT -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.PCB_DIAGNOSTIC, MinigameType.COMPONENT_REPLACE, MinigameType.SOLDERING, MinigameType.INTERNET_TESTING)
-                        else -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.FIBER_MAINTENANCE, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING)
+                        DeviceCondition.FAULTY_COMPONENT -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.ROUTER_TROUBLESHOOTING, MinigameType.PCB_DIAGNOSTIC, MinigameType.MULTIMETER_QUIZ, MinigameType.COMPONENT_REPLACE, MinigameType.SOLDERING, MinigameType.INTERNET_TESTING)
+                        else -> listOf(MinigameType.CUSTOMER_COMPLAINT, MinigameType.MULTIMETER_QUIZ, MinigameType.FIBER_MAINTENANCE, MinigameType.SIGNAL_CALIBRATION, MinigameType.INTERNET_TESTING)
                     }
                     newOrders.add(
                         JobOrder(
@@ -1914,6 +2078,54 @@ class GameViewModel(
         autosaveNow(syncCloud = false)
     }
 
+    private fun furnitureFootprint(f: PlacedFurniture): Pair<Float, Float> {
+        val rotated = ((f.rotationDeg % 180) + 180) % 180 == 90
+        return if (rotated) f.type.depth to f.type.width else f.type.width to f.type.depth
+    }
+
+    private fun furnitureBoundsOverlap(a: PlacedFurniture, b: PlacedFurniture): Boolean {
+        val (aw, ad) = furnitureFootprint(a)
+        val (bw, bd) = furnitureFootprint(b)
+        val gap = 0.08f
+        val overlapX = kotlin.math.abs(a.gridX - b.gridX) < (aw + bw) * 0.5f + gap
+        val overlapZ = kotlin.math.abs(a.gridZ - b.gridZ) < (ad + bd) * 0.5f + gap
+        return overlapX && overlapZ
+    }
+
+    private fun findFreeSpotForFurniture(type: FurnitureType, st: GameState): Pair<Float, Float>? {
+        val hw = st.officeLevel.halfWidth - type.width * 0.5f - 0.35f
+        val hd = st.officeLevel.halfDepth - type.depth * 0.5f - 0.35f
+        // Wall-mounted decor items hug the back/north wall cleanly without blocking floor walkways
+        if (type.category == FurnitureCategory.WALL_DECOR || type.category == FurnitureCategory.LIGHTING) {
+            var x = -hw + 0.6f
+            while (x <= hw - 0.6f) {
+                val cand = PlacedFurniture("cand", type, x, -st.officeLevel.halfDepth + 0.25f, 0)
+                if (st.furniture.none { it.type.category == type.category && furnitureBoundsOverlap(cand, it) }) {
+                    return x to (-st.officeLevel.halfDepth + 0.25f)
+                }
+                x += 0.9f
+            }
+        }
+        var z = -hd + 0.5f
+        while (z <= hd - 0.3f) {
+            var x = -hw + 0.4f
+            while (x <= hw - 0.4f) {
+                val cand = PlacedFurniture("cand", type, x, z, 0)
+                val hitsWallDecorOnly = { f: PlacedFurniture ->
+                    f.type.category == FurnitureCategory.WALL_DECOR || f.type.category == FurnitureCategory.LIGHTING || f.type == FurnitureType.WORKSHOP_RUG
+                }
+                val overlaps = st.furniture.any { existing ->
+                    if (type == FurnitureType.WORKSHOP_RUG || hitsWallDecorOnly(existing)) false
+                    else furnitureBoundsOverlap(cand, existing)
+                }
+                if (!overlaps) return x to z
+                x += 0.85f
+            }
+            z += 0.85f
+        }
+        return null
+    }
+
     fun buyFurniture(type: FurnitureType) {
         val st = _gameState.value
         if (st.officeLevel.level < type.minOfficeLevel) {
@@ -1924,15 +2136,17 @@ class GameViewModel(
             postBanner("Saldo tidak cukup (${formatRupiah(type.cost)})")
             return
         }
+        val freeSpot = findFreeSpotForFurniture(type, st)
+        if (freeSpot == null) {
+            postBanner("Ruangan kantor penuh! Upgrade level kantor atau atur ulang perabot.")
+            return
+        }
         audioManager.playSfx(SoundEffect.CASH_REGISTER)
-        val count = st.furniture.size
-        val gx = ((count % 4) - 1.5f) * 1.4f
-        val gz = ((count / 4) - 0.5f) * 1.3f
         val placed = PlacedFurniture(
             id = nextId("furn"),
             type = type,
-            gridX = gx.coerceIn(-st.officeLevel.halfWidth + 1f, st.officeLevel.halfWidth - 1f),
-            gridZ = gz.coerceIn(-st.officeLevel.halfDepth + 1f, st.officeLevel.halfDepth - 1f),
+            gridX = freeSpot.first,
+            gridZ = freeSpot.second,
             rotationDeg = 0
         )
         _gameState.update { cur ->
@@ -1952,20 +2166,31 @@ class GameViewModel(
     }
 
     fun moveOrRotateFurniture(id: String, dx: Float, dz: Float, rotateDelta: Int) {
+        val cur = _gameState.value
+        val target = cur.furniture.firstOrNull { it.id == id } ?: return
+        val nextRot = ((target.rotationDeg + rotateDelta) % 360 + 360) % 360
+        val temp = target.copy(rotationDeg = nextRot)
+        val (ew, ed) = furnitureFootprint(temp)
+        val maxX = (cur.officeLevel.halfWidth - ew * 0.5f - 0.15f).coerceAtLeast(0.5f)
+        val maxZ = (cur.officeLevel.halfDepth - ed * 0.5f - 0.15f).coerceAtLeast(0.5f)
+        val candidate = temp.copy(
+            gridX = (target.gridX + dx).coerceIn(-maxX, maxX),
+            gridZ = (target.gridZ + dz).coerceIn(-maxZ, maxZ)
+        )
+        val isDecorLayer = target.type.category == FurnitureCategory.WALL_DECOR || target.type.category == FurnitureCategory.LIGHTING || target.type == FurnitureType.WORKSHOP_RUG
+        val collides = !isDecorLayer && cur.furniture.any { other ->
+            other.id != id &&
+                other.type.category != FurnitureCategory.WALL_DECOR &&
+                other.type.category != FurnitureCategory.LIGHTING &&
+                other.type != FurnitureType.WORKSHOP_RUG &&
+                furnitureBoundsOverlap(candidate, other)
+        }
+        if (collides) {
+            postBanner("Posisi menabrak perabot lain!")
+            return
+        }
         _gameState.update { st ->
-            val hw = st.officeLevel.halfWidth - 0.8f
-            val hd = st.officeLevel.halfDepth - 0.8f
-            st.copy(
-                furniture = st.furniture.map { f ->
-                    if (f.id == id) {
-                        f.copy(
-                            gridX = (f.gridX + dx).coerceIn(-hw, hw),
-                            gridZ = (f.gridZ + dz).coerceIn(-hd, hd),
-                            rotationDeg = (f.rotationDeg + rotateDelta) % 360
-                        )
-                    } else f
-                }
-            )
+            st.copy(furniture = st.furniture.map { if (it.id == id) candidate else it })
         }
     }
 

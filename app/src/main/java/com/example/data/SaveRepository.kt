@@ -81,6 +81,7 @@ data class UserSettings(
     val voiceVolume: Float = 0.85f,
     val sfxVolume: Float = 0.80f,
     val musicVolume: Float = 0.70f,
+    val ambienceVolume: Float = 0.70f,
     val graphicsQuality: Int = 2, // 0=Rendah, 1=Sedang, 2=Tinggi
     val targetFps: Int = 60,       // 60 or 30
     val hapticsEnabled: Boolean = true,
@@ -115,6 +116,7 @@ class SaveRepository(
         val VOICE_VOL = floatPreferencesKey("voice_volume")
         val SFX_VOL = floatPreferencesKey("sfx_volume")
         val MUSIC_VOL = floatPreferencesKey("music_volume")
+        val AMBIENCE_VOL = floatPreferencesKey("ambience_volume")
         val GRAPHICS = intPreferencesKey("graphics_quality")
         val TARGET_FPS = intPreferencesKey("target_fps")
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
@@ -350,6 +352,7 @@ class SaveRepository(
             voiceVolume = prefs[PrefKeys.VOICE_VOL] ?: 0.85f,
             sfxVolume = prefs[PrefKeys.SFX_VOL] ?: 0.80f,
             musicVolume = prefs[PrefKeys.MUSIC_VOL] ?: 0.70f,
+            ambienceVolume = prefs[PrefKeys.AMBIENCE_VOL] ?: 0.70f,
             graphicsQuality = prefs[PrefKeys.GRAPHICS] ?: 2,
             targetFps = prefs[PrefKeys.TARGET_FPS] ?: 60,
             hapticsEnabled = prefs[PrefKeys.HAPTICS] ?: true,
@@ -364,6 +367,7 @@ class SaveRepository(
             prefs[PrefKeys.VOICE_VOL] = newSettings.voiceVolume.coerceIn(0f, 1f)
             prefs[PrefKeys.SFX_VOL] = newSettings.sfxVolume.coerceIn(0f, 1f)
             prefs[PrefKeys.MUSIC_VOL] = newSettings.musicVolume.coerceIn(0f, 1f)
+            prefs[PrefKeys.AMBIENCE_VOL] = newSettings.ambienceVolume.coerceIn(0f, 1f)
             prefs[PrefKeys.GRAPHICS] = newSettings.graphicsQuality.coerceIn(0, 3)
             prefs[PrefKeys.TARGET_FPS] = if (newSettings.targetFps <= 30) 30 else 60
             prefs[PrefKeys.HAPTICS] = newSettings.hapticsEnabled

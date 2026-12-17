@@ -25,11 +25,23 @@ enum class TexId {
     RUBBER_CABLE,
     PLASTIC_ROUGH,
     SKIN_TONE,
-    DECALS_ISP
+    DECALS_ISP,
+    RESISTOR_BANDS,
+    CAPACITOR_SLEEVE,
+    IC_PACKAGE,
+    SCREW_STEEL,
+    UNIFORM_NAYREX,
+    HUMAN_FACE,
+    MULTIMETER_LCD,
+    WORKSHOP_POSTER,
+    CERTIFICATE_WALL
 }
 
 class TextureLibrary {
     private val texHandles = IntArray(TexId.entries.size)
+    private var lcdBitmap: Bitmap? = null
+    private var lcdCanvas: Canvas? = null
+    private var lastLcdKey: String = ""
 
     fun initAll(hiResScale: Int = 2) {
         val res = if (hiResScale >= 2) 512 else 256
@@ -48,6 +60,79 @@ class TextureLibrary {
         upload(TexId.PLASTIC_ROUGH, createRoughPlasticBitmap(res / 2))
         upload(TexId.SKIN_TONE, createSkinToneBitmap(res / 2))
         upload(TexId.DECALS_ISP, createIspDecalBitmap(res))
+        upload(TexId.RESISTOR_BANDS, createResistorBandsBitmap(res / 2))
+        upload(TexId.CAPACITOR_SLEEVE, createCapacitorSleeveBitmap(res / 2))
+        upload(TexId.IC_PACKAGE, createIcPackageBitmap(res / 2))
+        upload(TexId.SCREW_STEEL, createScrewSteelBitmap(res / 2))
+        upload(TexId.UNIFORM_NAYREX, createNayrexUniformBitmap(res))
+        upload(TexId.HUMAN_FACE, createHumanFaceBitmap(res / 2))
+        upload(TexId.WORKSHOP_POSTER, createWorkshopPosterBitmap(res))
+        upload(TexId.CERTIFICATE_WALL, createCertificateBitmap(res))
+        initMultimeterLcdTexture()
+    }
+
+    private fun initMultimeterLcdTexture() {
+        val bmp = Bitmap.createBitmap(256, 128, Bitmap.Config.ARGB_8888)
+        lcdBitmap = bmp
+        lcdCanvas = Canvas(bmp)
+        lastLcdKey = ""
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        val handle = ids[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, handle)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        texHandles[TexId.MULTIMETER_LCD.ordinal] = handle
+        updateMultimeterLcd("0.00 V", "DC VOLT", "AUTO RANGE")
+    }
+
+    fun updateMultimeterLcd(readingText: String, modeLabel: String, subHint: String = "TRUE RMS") {
+        val bmp = lcdBitmap ?: return
+        val c = lcdCanvas ?: return
+        val handle = texHandles[TexId.MULTIMETER_LCD.ordinal]
+        if (handle == 0) return
+        val key = "$readingText|$modeLabel|$subHint"
+        if (key == lastLcdKey) return
+        lastLcdKey = key
+
+        // Backlit olive-green digital multimeter LCD panel
+        c.drawColor(Color.rgb(162, 188, 134))
+        val framePaint = Paint().apply {
+            color = Color.rgb(32, 46, 28)
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        c.drawRect(3f, 3f, 253f, 125f, framePaint)
+
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(24, 38, 22)
+            textSize = 18f
+            isFakeBoldText = true
+        }
+        c.drawText(modeLabel.take(14), 14f, 24f, headerPaint)
+        headerPaint.textAlign = Paint.Align.RIGHT
+        headerPaint.textSize = 14f
+        c.drawText(subHint.take(12), 242f, 23f, headerPaint)
+
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(16, 26, 14)
+            textSize = 48f
+            isFakeBoldText = true
+            textAlign = Paint.Align.RIGHT
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        c.drawText(readingText.take(10), 238f, 88f, valPaint)
+
+        val barPaint = Paint().apply { color = Color.rgb(34, 52, 28) }
+        for (b in 0 until 14) {
+            val h = if (readingText != "OL" && readingText != "---") 10f else 4f
+            c.drawRect(14f + b * 16f, 114f - h, 24f + b * 16f, 114f, barPaint)
+        }
+
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, handle)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
     }
 
     fun getHandle(id: TexId): Int = texHandles[id.ordinal]
@@ -373,6 +458,164 @@ class TextureLibrary {
         c.drawRect(s * 0.10f, s * 0.56f, s * 0.90f, s * 0.70f, p)
         p.color = Color.rgb(16, 185, 129)
         c.drawRect(s * 0.10f, s * 0.76f, s * 0.90f, s * 0.90f, p)
+        return bmp
+    }
+
+    private fun createResistorBandsBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(218, 194, 152)) // tan ceramic resistor body
+        val p = Paint()
+        // Wire lead silver ends
+        p.color = Color.rgb(210, 216, 224)
+        c.drawRect(0f, 0f, s * 0.14f, s.toFloat(), p)
+        c.drawRect(s * 0.86f, 0f, s.toFloat(), s.toFloat(), p)
+        // Standard 4-band color rings (Red - Red - Red - Gold = 2.2 kOhm +-5%)
+        p.color = Color.rgb(210, 32, 32) // Band 1: Red
+        c.drawRect(s * 0.28f, 0f, s * 0.35f, s.toFloat(), p)
+        p.color = Color.rgb(210, 32, 32) // Band 2: Red
+        c.drawRect(s * 0.41f, 0f, s * 0.48f, s.toFloat(), p)
+        p.color = Color.rgb(210, 32, 32) // Multiplier: Red (x100)
+        c.drawRect(s * 0.54f, 0f, s * 0.61f, s.toFloat(), p)
+        p.color = Color.rgb(228, 182, 54) // Tolerance: Gold
+        c.drawRect(s * 0.70f, 0f, s * 0.76f, s.toFloat(), p)
+        return bmp
+    }
+
+    private fun createCapacitorSleeveBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(22, 74, 148))
+        val p = Paint()
+        // Negative polarity grey-silver stripe down one side + value markers
+        p.color = Color.rgb(220, 228, 238)
+        c.drawRect(s * 0.10f, 0f, s * 0.28f, s.toFloat(), p)
+        p.color = Color.rgb(18, 42, 84)
+        c.drawRect(s * 0.16f, s * 0.25f, s * 0.22f, s * 0.40f, p)
+        c.drawRect(s * 0.16f, s * 0.60f, s * 0.22f, s * 0.75f, p)
+        // Gold rating text band
+        p.color = Color.rgb(232, 198, 96)
+        c.drawRect(s * 0.45f, s * 0.30f, s * 0.85f, s * 0.38f, p)
+        c.drawRect(s * 0.45f, s * 0.54f, s * 0.75f, s * 0.62f, p)
+        return bmp
+    }
+
+    private fun createIcPackageBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(34, 38, 46))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Pin-1 circular dot + laser etched markings
+        p.color = Color.rgb(180, 188, 200)
+        c.drawCircle(s * 0.22f, s * 0.22f, s * 0.06f, p)
+        p.textSize = s * 0.11f
+        p.isFakeBoldText = true
+        c.drawText("NRX-WIFI6", s * 0.20f, s * 0.52f, p)
+        p.textSize = s * 0.08f
+        c.drawText("SOC-2492", s * 0.24f, s * 0.68f, p)
+        return bmp
+    }
+
+    private fun createScrewSteelBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(206, 212, 222))
+        val p = Paint()
+        for (y in 0 until s step 4) {
+            p.color = if ((y / 4) % 2 == 0) Color.rgb(232, 236, 244) else Color.rgb(168, 174, 186)
+            c.drawRect(0f, y.toFloat(), s.toFloat(), (y + 2).toFloat(), p)
+        }
+        return bmp
+    }
+
+    private fun createNayrexUniformBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(228, 234, 242))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Collar, front placket stitches & technician pocket on left chest
+        p.color = Color.rgb(16, 48, 92)
+        c.drawRect(0f, 0f, s.toFloat(), s * 0.10f, p)
+        // Cyan technical shoulder stripe
+        p.color = Color.rgb(28, 188, 238)
+        c.drawRect(0f, s * 0.14f, s.toFloat(), s * 0.20f, p)
+        // Nayrex chest pocket & logo badge centered around u=0.5 (front +Z)
+        p.color = Color.rgb(22, 68, 126)
+        c.drawRect(s * 0.54f, s * 0.30f, s * 0.68f, s * 0.48f, p)
+        p.color = Color.rgb(38, 212, 250)
+        c.drawRect(s * 0.55f, s * 0.31f, s * 0.67f, s * 0.35f, p)
+        // Seam lines
+        p.color = Color.argb(64, 12, 24, 48)
+        p.strokeWidth = 2f
+        c.drawLine(s * 0.50f, s * 0.12f, s * 0.50f, s.toFloat(), p)
+        return bmp
+    }
+
+    private fun createHumanFaceBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(240, 210, 188))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Subtle warm cheek blush
+        p.color = Color.argb(38, 224, 122, 112)
+        c.drawCircle(s * 0.41f, s * 0.60f, s * 0.055f, p)
+        c.drawCircle(s * 0.59f, s * 0.60f, s * 0.055f, p)
+        // Eyes centered at u=0.50 (front +Z of meshHumanHead)
+        p.color = Color.WHITE
+        c.drawOval(s * 0.41f, s * 0.44f, s * 0.47f, s * 0.50f, p)
+        c.drawOval(s * 0.53f, s * 0.44f, s * 0.59f, s * 0.50f, p)
+        p.color = Color.rgb(34, 28, 24)
+        c.drawCircle(s * 0.44f, s * 0.47f, s * 0.022f, p)
+        c.drawCircle(s * 0.56f, s * 0.47f, s * 0.022f, p)
+        // Expressive eyebrows
+        p.strokeWidth = (s / 48f).coerceAtLeast(3f)
+        p.strokeCap = Paint.Cap.ROUND
+        c.drawLine(s * 0.405f, s * 0.40f, s * 0.475f, s * 0.39f, p)
+        c.drawLine(s * 0.525f, s * 0.39f, s * 0.595f, s * 0.40f, p)
+        // Friendly natural mouth
+        p.color = Color.rgb(184, 102, 92)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = (s / 55f).coerceAtLeast(2.5f)
+        c.drawArc(s * 0.455f, s * 0.61f, s * 0.545f, s * 0.675f, 15f, 150f, false, p)
+        return bmp
+    }
+
+    private fun createWorkshopPosterBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(20, 30, 52))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.rgb(14, 165, 233)
+        c.drawRect(s * 0.06f, s * 0.06f, s * 0.94f, s * 0.28f, p)
+        p.color = Color.WHITE
+        p.textSize = s * 0.11f
+        p.isFakeBoldText = true
+        c.drawText("FIBER OPTIC", s * 0.12f, s * 0.21f, p)
+        p.color = Color.rgb(250, 204, 21)
+        c.drawRect(s * 0.10f, s * 0.36f, s * 0.90f, s * 0.48f, p)
+        p.color = Color.rgb(16, 185, 129)
+        c.drawRect(s * 0.10f, s * 0.56f, s * 0.90f, s * 0.72f, p)
+        p.color = Color.rgb(226, 232, 240)
+        c.drawRect(s * 0.10f, s * 0.78f, s * 0.90f, s * 0.88f, p)
+        return bmp
+    }
+
+    private fun createCertificateBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(245, 242, 232))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.rgb(180, 140, 46)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.04f
+        c.drawRect(s * 0.06f, s * 0.06f, s * 0.94f, s * 0.94f, p)
+        p.style = Paint.Style.FILL
+        p.color = Color.rgb(26, 46, 86)
+        p.textSize = s * 0.10f
+        p.isFakeBoldText = true
+        c.drawText("SERTIFIKAT", s * 0.18f, s * 0.32f, p)
+        p.color = Color.rgb(210, 48, 48)
+        c.drawCircle(s * 0.76f, s * 0.74f, s * 0.10f, p)
         return bmp
     }
 }

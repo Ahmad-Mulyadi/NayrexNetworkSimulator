@@ -38,7 +38,13 @@ enum class SoundEffect {
     PRINTER_RECEIPT,
     SOLDER_SPARK,
     CRIMP_SNAP,
-    BRUSH_CLEAN
+    BRUSH_CLEAN,
+    SCREW_TURN,
+    BOLT_DROP_TRAY,
+    CASING_SNAP,
+    PCB_THUD,
+    METER_DIAL,
+    WIRE_SNIP
 }
 
 class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
@@ -60,6 +66,9 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
 
     @Volatile
     var musicVolume: Float = 0.60f
+
+    @Volatile
+    var ambienceVolume: Float = 0.70f
 
     @Volatile
     private var musicPaused: Boolean = false
@@ -364,13 +373,14 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                     musicVolume.coerceIn(0f, 1f) * duck * 0.24f
                 }
 
-                if (smoothedGain < 0.001f && targetGain < 0.001f) {
+                val hasAmbience = rainAmbienceIntensity > 0.05f && ambienceVolume > 0.02f
+                if (smoothedGain < 0.001f && targetGain < 0.001f && !hasAmbience) {
                     // Sleep lightly while muted/paused to avoid wasting battery
                     delay(120L)
                     continue
                 }
 
-                    val targetRain = if (musicPaused) 0f else rainAmbienceIntensity * sfxVolume.coerceIn(0f, 1f) * 0.14f
+                    val targetRain = if (musicPaused) 0f else rainAmbienceIntensity * ambienceVolume.coerceIn(0f, 1f) * 0.16f
                     var rainLP = 0.0
                     for (i in 0 until chunkSamples) {
                         smoothedGain += (targetGain - smoothedGain) * 0.0025f
@@ -480,7 +490,31 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                     playTone(1380.0, 45, vol * 0.38f)
                 }
                 SoundEffect.BRUSH_CLEAN -> {
-                    playNoiseBurst(120, vol * 0.24f, lowPass = 0.55)
+                    playNoiseBurst(115, vol * 0.25f, lowPass = 0.55)
+                }
+                SoundEffect.SCREW_TURN -> {
+                    val f = 410.0 + Random.nextDouble(-35.0, 45.0)
+                    playTone(f, 38, vol * 0.30f)
+                    playTone(f * 1.26, 32, vol * 0.26f)
+                }
+                SoundEffect.BOLT_DROP_TRAY -> {
+                    val f = 1850.0 + Random.nextDouble(-140.0, 180.0)
+                    playTone(f, 28, vol * 0.36f)
+                    playTone(f * 1.18, 22, vol * 0.24f)
+                }
+                SoundEffect.CASING_SNAP -> {
+                    playNoiseBurst(45, vol * 0.28f, lowPass = 0.35)
+                    playTone(320.0 + Random.nextDouble(-20.0, 20.0), 55, vol * 0.42f)
+                }
+                SoundEffect.PCB_THUD -> {
+                    playTone(175.0 + Random.nextDouble(-15.0, 15.0), 65, vol * 0.44f)
+                }
+                SoundEffect.METER_DIAL -> {
+                    playTone(1120.0 + Random.nextDouble(-60.0, 60.0), 26, vol * 0.38f)
+                }
+                SoundEffect.WIRE_SNIP -> {
+                    playNoiseBurst(38, vol * 0.32f, lowPass = 0.28)
+                    playTone(1540.0, 24, vol * 0.30f)
                 }
                 }
             } finally {

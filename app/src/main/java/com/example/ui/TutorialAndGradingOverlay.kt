@@ -17,6 +17,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -272,6 +275,8 @@ fun JobGradeResultModal(
         )
     }
 
+    var showDetail by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -284,8 +289,8 @@ fun JobGradeResultModal(
         StickyPaperCard(
             tapeAtTopCenter = true,
             modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .widthIn(min = 460.dp, max = 660.dp)
+                .fillMaxWidth(0.78f)
+                .widthIn(min = 460.dp, max = 680.dp)
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp),
@@ -338,7 +343,8 @@ fun JobGradeResultModal(
 
                 // Numbered Step Performance Rows
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    stepsList.take(5).forEachIndexed { idx, step ->
+                    val visibleSteps = if (showDetail) stepsList else stepsList.take(4)
+                    visibleSteps.forEachIndexed { idx, step ->
                         val stepFrac = (step.score / 100f).coerceIn(0.1f, 1f)
                         val barColor = when {
                             step.score >= 92 -> NayrexEmerald
@@ -375,12 +381,28 @@ fun JobGradeResultModal(
                                 modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp))
                             )
                             Text(
-                                text = step.statusLabel,
+                                text = if (showDetail) "${step.score}% • ${step.statusLabel}" else step.statusLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = barColor,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.width(74.dp)
+                                modifier = Modifier.width(if (showDetail) 118.dp else 74.dp)
                             )
+                        }
+                    }
+                }
+
+                if (showDetail) {
+                    Surface(
+                        color = Color(0xFF0E1626),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, NayrexCyanBright.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Rincian Laporan Teknis & Keuangan", style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+                            Text("• Tiket: ${result.ticketCode} (${result.jobTitle})", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
+                            Text("• Upah Dasar: ${formatRupiah(result.baseFee)}  |  Bonus Kualitas/Tip: ${formatRupiah(result.tipBonus)}", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
+                            Text("• Material: Router ×${result.usedRouters}, Kabel ×${result.usedCables}, SC ×${result.usedConnectors}", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
+                            Text("• Dampak: +${result.xpGained} Tech EXP, Reputasi ${if (result.repDelta >= 0) "+${result.repDelta}" else "${result.repDelta}"}", style = MaterialTheme.typography.labelSmall, color = NayrexEmerald)
                         }
                     }
                 }
@@ -498,7 +520,7 @@ fun JobGradeResultModal(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (result.isLearnMode) "Mode Latihan (Tanpa biaya/stok)" else "Total Dibayar: ${formatRupiah(result.totalPay)}",
                             style = MaterialTheme.typography.titleMedium,
@@ -513,13 +535,22 @@ fun JobGradeResultModal(
                             )
                         }
                     }
-                    Button(
-                        onClick = onContinue,
-                        colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
-                        modifier = Modifier.testTag("job_grade_continue_button")
-                    ) {
-                        Text(if (result.isLearnMode) "Kembali" else "Selesai", fontWeight = FontWeight.ExtraBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showDetail = !showDetail },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("job_grade_detail_button")
+                        ) {
+                            Text(if (showDetail) "Tutup Detail" else "Lihat Detail", color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = onContinue,
+                            colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("job_grade_continue_button")
+                        ) {
+                            Text("Lanjutkan", fontWeight = FontWeight.ExtraBold)
+                        }
                     }
                 }
             }

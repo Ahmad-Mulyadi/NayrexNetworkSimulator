@@ -228,7 +228,15 @@ fun NayrexGameRoot(
                         onOpenPause = { vm.openModal(ActiveModal.PAUSE_MENU) },
                         onExitRepair = { vm.exitRepairWithoutPenalty() },
                         onUpdate3dVisuals = { sig, cov, fault -> vm.updateRepairVisuals(sig, cov, fault) },
-                        onCompleteMinigame = { score -> vm.completeCurrentMinigame(score) }
+                        onCompleteMinigame = { score -> vm.completeCurrentMinigame(score) },
+                        onSelectScrew = vm::selectScrewBolt,
+                        onTurnScrew = vm::turnSelectedScrewBolt,
+                        onToggleLid = vm::toggleRouterLid,
+                        onSetMultimeterMode = vm::setMultimeterMode,
+                        onMeasureComponent = vm::measurePcbComponent,
+                        onSelectComponent = vm::selectPcbComponent,
+                        onRemoveComponent = vm::removeSelectedComponent,
+                        onInstallComponent = vm::installReplacementComponent
                     )
                 }
             }

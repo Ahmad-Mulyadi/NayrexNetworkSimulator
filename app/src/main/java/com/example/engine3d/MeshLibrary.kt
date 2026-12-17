@@ -40,6 +40,24 @@ object MeshLibrary {
     val unitCapsule: MeshBuffer by lazy { buildUnitCapsule(segments = 18, capRings = 6) }
     val unitRoundedBox: MeshBuffer by lazy { buildRoundedTorso(segments = 18) }
 
+    // Bespoke Electronics, Fasteners, Tools & Humanoid Topology Meshes
+    val meshScrewPhillips: MeshBuffer by lazy { buildScrewHead(isPhillips = true) }
+    val meshScrewFlat: MeshBuffer by lazy { buildScrewHead(isPhillips = false) }
+    val meshScrewThread: MeshBuffer by lazy { buildThreadedShaft(turns = 5, segments = 14) }
+    val meshCapacitorRadial: MeshBuffer by lazy { buildCapacitorRadial(segments = 18) }
+    val meshResistorAxial: MeshBuffer by lazy { buildResistorAxial(segments = 16) }
+    val meshIcPackage: MeshBuffer by lazy { buildIcWithPins() }
+    val meshConnectorJst: MeshBuffer by lazy { buildConnectorJst() }
+    val meshRouterSculptedShell: MeshBuffer by lazy { buildRouterSculptedShell() }
+    val meshMultimeterBody: MeshBuffer by lazy { buildMultimeterBody() }
+    val meshScrewdriverGrip: MeshBuffer by lazy { buildFlutedGrip(flutes = 6, segments = 24) }
+    val meshHumanHead: MeshBuffer by lazy { buildSculptedHumanHead() }
+    val meshHumanTorso: MeshBuffer by lazy { buildSculptedHumanTorso(segments = 22) }
+    val meshLimbTapered: MeshBuffer by lazy { buildTaperedLimb(segments = 16) }
+    val meshShoeSculpted: MeshBuffer by lazy { buildSculptedShoe() }
+    val meshPalmAnatomical: MeshBuffer by lazy { buildAnatomicalPalm() }
+    val meshFingerPhalanx: MeshBuffer by lazy { buildFingerPhalanx(segments = 12) }
+
     private fun buildUnitPlane(): MeshBuffer {
         val v = floatArrayOf(
             -0.5f, 0f, -0.5f, 0f, 1f, 0f, 0f, 0f,
@@ -390,6 +408,520 @@ object MeshLibrary {
                 val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
                 val p00 = samplePoint(v0, u0); val p10 = samplePoint(v1, u0)
                 val p11 = samplePoint(v1, u1); val p01 = samplePoint(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Helical / ribbed screw & bolt thread shaft tapering toward tip.
+     */
+    private fun buildThreadedShaft(turns: Int, segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = turns * 4
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val angle = (2.0 * PI * uFrac).toFloat()
+            val y = 0.5f - vFrac
+            val tipTaper = if (vFrac > 0.78f) 1f - ((vFrac - 0.78f) / 0.22f) * 0.75f else 1f
+            val threadPhase = (vFrac * turns + uFrac) * 2.0 * PI
+            val threadRidge = 0.36f + 0.14f * sin(threadPhase).toFloat()
+            val r = threadRidge * tipTaper
+            val c = cos(angle); val s = sin(angle)
+            val ny = 0.22f * cos(threadPhase).toFloat()
+            val len = sqrt(c * c + ny * ny + s * s).coerceAtLeast(1e-4f)
+            return floatArrayOf(c * r, y, s * r, c / len, ny / len, s / len, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Domed pan/washer screw head with physical recessed Phillips (+) or Flat (-) drive groove.
+     */
+    private fun buildScrewHead(isPhillips: Boolean): MeshBuffer {
+        val data = ArrayList<Float>()
+        val segments = 24
+        val rings = 6
+        fun sample(rFrac: Float, uFrac: Float): FloatArray {
+            val a = (2.0 * PI * uFrac).toFloat()
+            val x = cos(a) * rFrac * 0.5f
+            val z = sin(a) * rFrac * 0.5f
+            val dome = sqrt((1f - rFrac * rFrac * 0.72f).coerceAtLeast(0.02f)) * 0.48f - 0.18f
+            val inCrossH = kotlin.math.abs(z) < 0.085f && rFrac < 0.65f
+            val inCrossV = kotlin.math.abs(x) < 0.085f && rFrac < 0.65f
+            val inRecess = if (isPhillips) (inCrossH || inCrossV) else inCrossH
+            val y = if (inRecess) dome - 0.18f else dome
+            val nx = cos(a) * rFrac * 0.65f
+            val nz = sin(a) * rFrac * 0.65f
+            val ny = if (inRecess) 0.45f else 0.92f
+            val l = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+            return floatArrayOf(x, y, z, nx / l, ny / l, nz / l, 0.5f + x, 0.5f + z)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (rg in 0 until rings) {
+            val r0 = rg.toFloat() / rings; val r1 = (rg + 1).toFloat() / rings
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(r0, u0); val p10 = sample(r1, u0)
+                val p11 = sample(r1, u1); val p01 = sample(r0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        // Bottom flange ring
+        for (sg in 0 until segments) {
+            val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+            val a0 = (2.0 * PI * u0).toFloat(); val a1 = (2.0 * PI * u1).toFloat()
+            val x0 = cos(a0) * 0.5f; val z0 = sin(a0) * 0.5f
+            val x1 = cos(a1) * 0.5f; val z1 = sin(a1) * 0.5f
+            emit(floatArrayOf(0f, -0.30f, 0f, 0f, -1f, 0f, 0.5f, 0.5f))
+            emit(floatArrayOf(x1, -0.30f, z1, 0f, -1f, 0f, 0.5f + x1, 0.5f + z1))
+            emit(floatArrayOf(x0, -0.30f, z0, 0f, -1f, 0f, 0.5f + x0, 0.5f + z0))
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Radial electrolytic capacitor sleeve with neck crimp groove & top pressure-relief vent cap.
+     */
+    private fun buildCapacitorRadial(segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = 10
+        fun radProfile(v: Float): Float = when {
+            v < 0.08f -> 0.40f + v * 1.1f
+            v in 0.72f..0.82f -> 0.43f // neck crimp groove
+            v > 0.94f -> 0.44f
+            else -> 0.48f
+        }
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val a = (2.0 * PI * uFrac).toFloat()
+            val y = 0.5f - vFrac
+            val r = radProfile(vFrac)
+            return floatArrayOf(cos(a) * r, y, sin(a) * r, cos(a), 0f, sin(a), uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        for (sg in 0 until segments) {
+            val a0 = (2.0 * PI * sg / segments).toFloat()
+            val a1 = (2.0 * PI * (sg + 1) / segments).toFloat()
+            val x0 = cos(a0) * 0.40f; val z0 = sin(a0) * 0.40f
+            val x1 = cos(a1) * 0.40f; val z1 = sin(a1) * 0.40f
+            emit(floatArrayOf(0f, 0.49f, 0f, 0f, 1f, 0f, 0.5f, 0.5f))
+            emit(floatArrayOf(x0, 0.49f, z0, 0f, 1f, 0f, 0.5f + x0, 0.5f + z0))
+            emit(floatArrayOf(x1, 0.49f, z1, 0f, 1f, 0f, 0.5f + x1, 0.5f + z1))
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Waisted dog-bone axial resistor body aligned along X axis (u runs along length for color bands).
+     */
+    private fun buildResistorAxial(segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val slices = 14
+        fun radiusAt(u: Float): Float = when {
+            u < 0.14f || u > 0.86f -> 0.09f // axial wire leads
+            u in 0.14f..0.30f || u in 0.70f..0.86f -> 0.48f // ceramic end caps
+            else -> 0.37f // waisted center body carrying color bands
+        }
+        fun sample(uFrac: Float, vFrac: Float): FloatArray {
+            val x = -0.5f + uFrac
+            val a = (2.0 * PI * vFrac).toFloat()
+            val r = radiusAt(uFrac)
+            return floatArrayOf(x, cos(a) * r, sin(a) * r, 0f, cos(a), sin(a), uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (sl in 0 until slices) {
+            val u0 = sl.toFloat() / slices; val u1 = (sl + 1).toFloat() / slices
+            for (sg in 0 until segments) {
+                val v0 = sg.toFloat() / segments; val v1 = (sg + 1).toFloat() / segments
+                val p00 = sample(u0, v0); val p10 = sample(u1, v0)
+                val p11 = sample(u1, v1); val p01 = sample(u0, v1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * QFP/DIP IC chip package with pin-1 corner chamfer and 16 metallic gull-wing legs.
+     */
+    private fun buildIcWithPins(): MeshBuffer {
+        val data = ArrayList<Float>()
+        fun addBox(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float) {
+            val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+            fun quad(
+                x1: Float, y1: Float, z1: Float,
+                x2: Float, y2: Float, z2: Float,
+                x3: Float, y3: Float, z3: Float,
+                x4: Float, y4: Float, z4: Float,
+                nx: Float, ny: Float, nz: Float
+            ) {
+                fun pt(x: Float, y: Float, z: Float, u: Float, v: Float) {
+                    data.add(cx + x); data.add(cy + y); data.add(cz + z)
+                    data.add(nx); data.add(ny); data.add(nz); data.add(u); data.add(v)
+                }
+                pt(x1, y1, z1, 0f, 1f); pt(x2, y2, z2, 1f, 1f); pt(x3, y3, z3, 1f, 0f)
+                pt(x1, y1, z1, 0f, 1f); pt(x3, y3, z3, 1f, 0f); pt(x4, y4, z4, 0f, 0f)
+            }
+            quad(-hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz, 0f, 0f, 1f)
+            quad(hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz, 0f, 0f, -1f)
+            quad(-hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz, -1f, 0f, 0f)
+            quad(hx, -hy, hz, hx, -hy, -hz, hx, hy, -hz, hx, hy, hz, 1f, 0f, 0f)
+            quad(-hx, hy, hz, hx, hy, hz, hx, hy, -hz, -hx, hy, -hz, 0f, 1f, 0f)
+            quad(-hx, -hy, -hz, hx, -hy, -hz, hx, -hy, hz, -hx, -hy, hz, 0f, -1f, 0f)
+        }
+        // Main silicon package body
+        addBox(0f, 0.08f, 0f, 0.72f, 0.56f, 0.72f)
+        // 4 pins per side extending outward and down onto PCB pads
+        for (i in 0 until 4) {
+            val off = -0.24f + i * 0.16f
+            addBox(off, -0.08f, 0.44f, 0.07f, 0.24f, 0.18f)
+            addBox(off, -0.08f, -0.44f, 0.07f, 0.24f, 0.18f)
+            addBox(0.44f, -0.08f, off, 0.18f, 0.24f, 0.07f)
+            addBox(-0.44f, -0.08f, off, 0.18f, 0.24f, 0.07f)
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Shrouded keyed PCB header / JST power-data connector with 4 internal terminal pins.
+     */
+    private fun buildConnectorJst(): MeshBuffer {
+        val data = ArrayList<Float>()
+        fun addBox(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float) {
+            val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+            fun quad(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, x3: Float, y3: Float, z3: Float, x4: Float, y4: Float, z4: Float, nx: Float, ny: Float, nz: Float) {
+                fun pt(x: Float, y: Float, z: Float, u: Float, v: Float) {
+                    data.add(cx + x); data.add(cy + y); data.add(cz + z); data.add(nx); data.add(ny); data.add(nz); data.add(u); data.add(v)
+                }
+                pt(x1, y1, z1, 0f, 1f); pt(x2, y2, z2, 1f, 1f); pt(x3, y3, z3, 1f, 0f)
+                pt(x1, y1, z1, 0f, 1f); pt(x3, y3, z3, 1f, 0f); pt(x4, y4, z4, 0f, 0f)
+            }
+            quad(-hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz, 0f, 0f, 1f)
+            quad(hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz, 0f, 0f, -1f)
+            quad(-hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz, -1f, 0f, 0f)
+            quad(hx, -hy, hz, hx, -hy, -hz, hx, hy, -hz, hx, hy, hz, 1f, 0f, 0f)
+            quad(-hx, hy, hz, hx, hy, hz, hx, hy, -hz, -hx, hy, -hz, 0f, 1f, 0f)
+            quad(-hx, -hy, -hz, hx, -hy, -hz, hx, -hy, hz, -hx, -hy, hz, 0f, -1f, 0f)
+        }
+        addBox(0f, -0.32f, 0f, 0.92f, 0.24f, 0.86f) // floor base
+        addBox(-0.41f, 0.10f, 0f, 0.12f, 0.72f, 0.86f) // left shroud wall
+        addBox(0.41f, 0.10f, 0f, 0.12f, 0.72f, 0.86f) // right shroud wall
+        addBox(0f, 0.10f, -0.36f, 0.92f, 0.72f, 0.14f) // rear shroud wall
+        addBox(0f, 0.16f, 0.38f, 0.34f, 0.52f, 0.10f) // keyed locking tab
+        for (i in 0 until 4) {
+            addBox(-0.24f + i * 0.16f, 0.08f, 0.02f, 0.06f, 0.52f, 0.06f) // internal pins
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Aerodynamic sculpted router upper shell with angled side vents & tapered crown ridge.
+     */
+    private fun buildRouterSculptedShell(): MeshBuffer {
+        val data = ArrayList<Float>()
+        val slices = 10
+        val rings = 8
+        fun sample(uFrac: Float, vFrac: Float): FloatArray {
+            val x = -0.5f + uFrac
+            val z = -0.5f + vFrac
+            val edgeX = 1f - (2f * kotlin.math.abs(uFrac - 0.5f))
+            val edgeZ = 1f - (2f * kotlin.math.abs(vFrac - 0.5f))
+            val dome = (edgeX * edgeZ).coerceIn(0f, 1f)
+            val ventWave = if (uFrac in 0.15f..0.85f && vFrac in 0.20f..0.52f) {
+                (((uFrac * 24f).toInt() % 2) * -0.10f)
+            } else 0f
+            val y = -0.25f + sqrt(dome) * 0.68f + ventWave
+            val nx = -(uFrac - 0.5f) * 0.85f
+            val nz = -(vFrac - 0.5f) * 0.85f
+            val ny = 0.85f
+            val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+            return floatArrayOf(x, y, z, nx / len, ny / len, nz / len, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (ix in 0 until slices) {
+            val u0 = ix.toFloat() / slices; val u1 = (ix + 1).toFloat() / slices
+            for (iz in 0 until rings) {
+                val v0 = iz.toFloat() / rings; val v1 = (iz + 1).toFloat() / rings
+                val p00 = sample(u0, v0); val p10 = sample(u1, v0)
+                val p11 = sample(u1, v1); val p01 = sample(u0, v1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Ergonomic tapered digital multimeter body with wider top bezel & waist grip.
+     */
+    private fun buildMultimeterBody(): MeshBuffer {
+        val data = ArrayList<Float>()
+        val slices = 10
+        val segs = 18
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val z = -0.5f + vFrac
+            val waist = 1.0f - 0.14f * sin(vFrac * PI.toFloat())
+            val rx = 0.48f * waist
+            val ry = 0.42f * (0.88f + 0.12f * cos(vFrac * PI.toFloat()))
+            val a = (2.0 * PI * uFrac).toFloat()
+            // Flatten top and bottom slightly for rectangular ergonomic instrument shell
+            val cx = cos(a)
+            val sy = sin(a)
+            val sqX = kotlin.math.sign(cx) * kotlin.math.abs(cx).let { it * 0.65f + it * it * 0.35f }
+            val sqY = kotlin.math.sign(sy) * kotlin.math.abs(sy).let { it * 0.55f + it * it * 0.45f }
+            return floatArrayOf(sqX * rx, sqY * ry, z, cx, sy, 0f, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (sl in 0 until slices) {
+            val v0 = sl.toFloat() / slices; val v1 = (sl + 1).toFloat() / slices
+            for (sg in 0 until segs) {
+                val u0 = sg.toFloat() / segs; val u1 = (sg + 1).toFloat() / segs
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * 6-flute contoured precision screwdriver handle grip.
+     */
+    private fun buildFlutedGrip(flutes: Int, segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = 10
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val y = 0.5f - vFrac
+            val a = (2.0 * PI * uFrac).toFloat()
+            val profile = 0.34f + 0.14f * sin(vFrac * PI.toFloat()) - 0.12f * sin(vFrac * PI.toFloat() * 2.2f).coerceAtLeast(0f)
+            val flute = 1.0f + 0.10f * cos(a * flutes)
+            val r = profile * flute
+            return floatArrayOf(cos(a) * r, y, sin(a) * r, cos(a), 0f, sin(a), uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Sculpted anatomical humanoid head with cranium, cheekbones, tapered jawline, chin & nose ridge.
+     * UV maps cleanly onto HUMAN_FACE at the +Z front face.
+     */
+    private fun buildSculptedHumanHead(): MeshBuffer {
+        val data = ArrayList<Float>()
+        val latSegs = 14
+        val lonSegs = 22
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val t = vFrac * PI.toFloat() // 0=top cranium, PI=chin
+            val p = (uFrac - 0.25f) * (2f * PI.toFloat()) // center u=0.5 on +Z front face
+            val sinT = sin(t); val cosT = cos(t)
+            val sinP = sin(p); val cosP = cos(p)
+            // Taper jaw narrower at bottom half (vFrac > 0.55)
+            val jawTaper = if (vFrac > 0.55f) 1f - (vFrac - 0.55f) * 0.58f else 1f
+            // Nose ridge around +Z middle (uFrac ~ 0.5, vFrac ~ 0.56)
+            val frontFactor = sinP.coerceAtLeast(0f)
+            val noseBump = if (frontFactor > 0.85f && vFrac in 0.44f..0.64f) {
+                0.085f * (frontFactor - 0.85f) / 0.15f * sin(((vFrac - 0.44f) / 0.20f) * PI.toFloat())
+            } else 0f
+            val rx = 0.44f * jawTaper * sinT
+            val rz = (0.48f * jawTaper + noseBump) * sinT
+            val ry = 0.50f * cosT
+            val x = cosP * rx
+            val z = sinP * rz
+            val nx = cosP * sinT; val ny = cosT; val nz = sinP * sinT
+            val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+            return floatArrayOf(x, ry, z, nx / len, ny / len, nz / len, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (lat in 0 until latSegs) {
+            val v0 = lat.toFloat() / latSegs; val v1 = (lat + 1).toFloat() / latSegs
+            for (lon in 0 until lonSegs) {
+                val u0 = lon.toFloat() / lonSegs; val u1 = (lon + 1).toFloat() / lonSegs
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Sculpted humanoid upper body with shoulder breadth, chest contour & tapered waist.
+     * UV centers front chest logo on +Z.
+     */
+    private fun buildSculptedHumanTorso(segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = 12
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val a = ((uFrac - 0.25f) * 2.0 * PI).toFloat()
+            val y = 0.5f - vFrac
+            val shoulderCurve = when {
+                vFrac < 0.14f -> 0.55f + vFrac * 3.1f
+                vFrac < 0.45f -> 0.98f - (vFrac - 0.14f) * 0.22f
+                else -> 0.91f - (vFrac - 0.45f) * 0.24f
+            }
+            val rx = 0.50f * shoulderCurve
+            val rz = 0.34f * (0.94f + 0.10f * sin(vFrac * PI.toFloat()))
+            val c = cos(a); val s = sin(a)
+            val sqX = kotlin.math.sign(c) * (kotlin.math.abs(c) * 0.72f + kotlin.math.abs(c) * kotlin.math.abs(c) * 0.28f)
+            val sqZ = kotlin.math.sign(s) * (kotlin.math.abs(s) * 0.72f + kotlin.math.abs(s) * kotlin.math.abs(s) * 0.28f)
+            return floatArrayOf(sqX * rx, y, sqZ * rz, c, 0.08f * (0.5f - vFrac), s, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Anatomically tapered arm/leg segment (wider at shoulder/thigh, muscular calf, tapered wrist/ankle).
+     */
+    private fun buildTaperedLimb(segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = 10
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val a = (2.0 * PI * uFrac).toFloat()
+            val y = 0.5f - vFrac
+            val taper = 0.48f - 0.16f * vFrac + 0.06f * sin(vFrac * PI.toFloat() * 1.6f)
+            val cap = if (vFrac < 0.05f || vFrac > 0.95f) 0.55f else 1f
+            val r = taper * cap
+            return floatArrayOf(cos(a) * r, y, sin(a) * r, cos(a), 0f, sin(a), uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Tapered sneaker / safety shoe silhouette (wide heel/arch tapering forward to sloped toe box).
+     */
+    private fun buildSculptedShoe(): MeshBuffer {
+        val data = ArrayList<Float>()
+        val slices = 8
+        val segs = 14
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val z = -0.5f + vFrac // -0.5 heel, +0.5 toe
+            val a = (2.0 * PI * uFrac).toFloat()
+            val heightMod = if (vFrac > 0.45f) 1f - (vFrac - 0.45f) * 0.95f else 1f
+            val widthMod = if (vFrac > 0.65f) 1f - (vFrac - 0.65f) * 0.55f else 0.92f
+            val cx = cos(a); val sy = sin(a)
+            val yVal = if (sy < 0f) sy * 0.25f else sy * 0.50f * heightMod
+            return floatArrayOf(cx * 0.48f * widthMod, yVal, z, cx, sy, 0f, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (sl in 0 until slices) {
+            val v0 = sl.toFloat() / slices; val v1 = (sl + 1).toFloat() / slices
+            for (sg in 0 until segs) {
+                val u0 = sg.toFloat() / segs; val u1 = (sg + 1).toFloat() / segs
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Contoured anatomical hand palm (broader knuckles, narrower wrist, arched metacarpals).
+     */
+    private fun buildAnatomicalPalm(): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = 6
+        val segs = 14
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val z = 0.5f - vFrac // +0.5 wrist -> -0.5 knuckles
+            val a = (2.0 * PI * uFrac).toFloat()
+            val width = 0.36f + 0.14f * vFrac // wider toward knuckles
+            val arch = sin(vFrac * PI.toFloat()) * 0.06f
+            val c = cos(a); val s = sin(a)
+            return floatArrayOf(c * width, s * 0.28f + arch, z, c, s, 0f, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segs) {
+                val u0 = sg.toFloat() / segs; val u1 = (sg + 1).toFloat() / segs
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Tapered finger phalanx with realistic knuckle bulge & fingertip taper.
+     */
+    private fun buildFingerPhalanx(segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val stacks = 6
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val a = (2.0 * PI * uFrac).toFloat()
+            val y = 0.5f - vFrac
+            val r = (0.48f - 0.14f * vFrac) * if (vFrac < 0.08f || vFrac > 0.92f) 0.58f else 1f
+            return floatArrayOf(cos(a) * r, y, sin(a) * r, cos(a), 0f, sin(a), uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (st in 0 until stacks) {
+            val v0 = st.toFloat() / stacks; val v1 = (st + 1).toFloat() / stacks
+            for (sg in 0 until segments) {
+                val u0 = sg.toFloat() / segments; val u1 = (sg + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
                 emit(p00); emit(p10); emit(p11)
                 emit(p00); emit(p11); emit(p01)
             }

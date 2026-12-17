@@ -922,6 +922,7 @@ fun SettingsDialog(
     var voiceVol by remember(settings) { mutableFloatStateOf(settings.voiceVolume) }
     var sfxVol by remember(settings) { mutableFloatStateOf(settings.sfxVolume) }
     var musicVol by remember(settings) { mutableFloatStateOf(settings.musicVolume) }
+    var ambienceVol by remember(settings) { mutableFloatStateOf(settings.ambienceVolume) }
     var graphics by remember(settings) { mutableIntStateOf(settings.graphicsQuality) }
     var targetFps by remember(settings) { mutableIntStateOf(settings.targetFps) }
     var haptics by remember(settings) { mutableStateOf(settings.hapticsEnabled) }
@@ -956,6 +957,9 @@ fun SettingsDialog(
 
                     Text("Volume Efek Suara (${(sfxVol * 100).toInt()}%)", color = NayrexTextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Slider(value = sfxVol, onValueChange = { sfxVol = it })
+
+                    Text("Volume Ambience & Hujan (${(ambienceVol * 100).toInt()}%)", color = NayrexTextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Slider(value = ambienceVol, onValueChange = { ambienceVol = it })
 
                     if (isGuestLocalMode) {
                         Text(
@@ -1042,6 +1046,7 @@ fun SettingsDialog(
                     voiceVol = def.voiceVolume
                     sfxVol = def.sfxVolume
                     musicVol = def.musicVolume
+                    ambienceVol = def.ambienceVolume
                     graphics = def.graphicsQuality
                     targetFps = def.targetFps
                     haptics = def.hapticsEnabled
@@ -1061,6 +1066,7 @@ fun SettingsDialog(
                                 voiceVolume = voiceVol,
                                 sfxVolume = sfxVol,
                                 musicVolume = musicVol,
+                                ambienceVolume = ambienceVol,
                                 graphicsQuality = graphics,
                                 targetFps = targetFps,
                                 hapticsEnabled = haptics,
