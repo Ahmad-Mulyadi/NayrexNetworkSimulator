@@ -154,6 +154,7 @@ class GlShaderProgram {
         MeshLibrary.meshShoeSculpted
         MeshLibrary.meshPalmAnatomical
         MeshLibrary.meshFingerPhalanx
+        Asset3dManager.prewarmAll()
         textures.initAll(hiResScale)
     }
 
@@ -305,10 +306,26 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitCube, -hw + 0.06f, 1.65f, -1.35f, 0.24f, 0.96f, 1.32f, 0f, 0.42f, 0.68f, 0.88f, 0.65f, winGlow, roughness = 0.08f)
         shader.drawMesh(MeshLibrary.unitCube, -hw + 0.12f, 1.75f, -1.35f, 0.04f, 0.24f, 0.95f, 0f, 0.08f, 0.78f, 1.0f, 1f, 0.78f)
 
-        // 5. Back Wall (-Z): Office Section + Red-Brick ISP Technician Bay + Architectural Divider
+        // 5. Back Wall (-Z): Office Section with Rear Outdoor Window + Red-Brick ISP Technician Bay + Architectural Divider
         val leftSpan = w * 0.55f
         val rightSpan = w - leftSpan
-        shader.drawMesh(MeshLibrary.unitCube, -hw + leftSpan * 0.5f, 1.45f, -hd, leftSpan, 2.9f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
+        val backWinX = -hw + 1.05f
+        val backWinW = 1.08f
+        val leftPierW = (backWinX - backWinW * 0.5f) - (-hw)
+        val rightAdminStart = backWinX + backWinW * 0.5f
+        val rightAdminLen = ((-hw + leftSpan) - rightAdminStart).coerceAtLeast(0.4f)
+        if (leftPierW > 0.05f) {
+            shader.drawMesh(MeshLibrary.unitCube, -hw + leftPierW * 0.5f, 1.45f, -hd, leftPierW, 2.9f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
+        }
+        shader.drawMesh(MeshLibrary.unitCube, backWinX, 0.525f, -hd, backWinW, 1.05f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
+        shader.drawMesh(MeshLibrary.unitCube, backWinX, 2.46f, -hd, backWinW, 0.88f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
+        shader.drawMesh(MeshLibrary.unitCube, rightAdminStart + rightAdminLen * 0.5f, 1.45f, -hd, rightAdminLen, 2.9f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
+        // Rear Window Aluminum Frame, Center Mullion & Clear Outdoor Glass
+        shader.drawMesh(MeshLibrary.unitBeveledBox, backWinX, 1.06f, -hd, backWinW + 0.06f, 0.06f, 0.22f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitBeveledBox, backWinX, 2.01f, -hd, backWinW + 0.06f, 0.06f, 0.22f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCube, backWinX, 1.535f, -hd, 0.05f, 0.94f, 0.20f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCube, backWinX, 1.535f, -hd, backWinW - 0.06f, 0.90f, 0.04f, 0f, 0.52f, 0.78f, 0.96f, 0.34f, winGlow * 0.45f, roughness = 0.08f)
+
         shader.drawMesh(MeshLibrary.unitCube, hw - rightSpan * 0.5f, 1.45f, -hd, rightSpan, 2.9f, 0.18f, 0f, 0.94f, 0.94f, 0.94f, tex = TexId.BRICK_WALL, tileU = 2.8f, tileV = 2.2f, roughness = 0.86f)
         // Workshop pillar / half-divider between admin & service bench
         shader.drawMesh(MeshLibrary.unitBeveledBox, 0.45f, 1.45f, -hd + 0.22f, 0.24f, 2.9f, 0.44f, 0f, 0.30f, 0.36f, 0.44f, tex = TexId.BRUSHED_METAL, roughness = 0.45f, metallic = 0.6f)
@@ -355,8 +372,12 @@ object Model3dDrawer {
         animTime: Float,
         selected: Boolean = false,
         pcTier: Int = 1,
-        drawShadow: Boolean = true
+        drawShadow: Boolean = true,
+        graphicsQuality: Int = 2,
+        camX: Float = 14.5f,
+        camZ: Float = 14.5f
     ) {
+        val lod = Asset3dManager.computeLod(graphicsQuality, x, z, camX, camZ)
         if (drawShadow) {
             if (selected) {
                 val pulse = 0.5f + 0.4f * sin(animTime * 5f)
@@ -400,8 +421,7 @@ object Model3dDrawer {
                     val rgb = 0.4f + 0.5f * abs(sin(animTime * 2.5f))
                     shader.drawMesh(MeshLibrary.unitCube, x + 0.52f, 0.96f, z + 0.14f, 0.04f, 0.32f, 0.02f, rot, 0.12f, 0.86f, 1.0f, 1f, rgb)
                 }
-                shader.drawMesh(MeshLibrary.unitRoundedBox, x, 0.46f, z + 0.52f, 0.48f, 0.10f, 0.46f, rot, 0.18f, 0.26f, 0.40f, tex = TexId.FABRIC_WEAVE)
-                shader.drawMesh(MeshLibrary.unitRoundedBox, x, 0.82f, z + 0.72f, 0.44f, 0.58f, 0.10f, rot, 0.16f, 0.44f, 0.80f, tex = TexId.FABRIC_WEAVE)
+                shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), x, 0.44f, z + 0.62f, 0.52f, 0.82f, 0.52f, rot + 180f, 0.16f, 0.42f, 0.78f, tex = TexId.FABRIC_WEAVE)
             }
             FurnitureType.REPAIR_BENCH -> {
                 // Indonesian ISP Tech Bench: Solid timber top, steel frame, ESD Mat, solder station, router, parts tray & mug
@@ -409,10 +429,10 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.unitCube, x - type.width * 0.42f, 0.38f, z, 0.10f, 0.76f, type.depth * 0.85f, rot, 0.68f, 0.50f, 0.32f, tex = TexId.WOOD_WARM)
                 shader.drawMesh(MeshLibrary.unitCube, x + type.width * 0.42f, 0.38f, z, 0.10f, 0.76f, type.depth * 0.85f, rot, 0.68f, 0.50f, 0.32f, tex = TexId.WOOD_WARM)
                 shader.drawMesh(MeshLibrary.unitCube, x, 0.815f, z, type.width * 0.58f, 0.02f, type.depth * 0.66f, rot, 0.90f, 0.96f, 0.90f, tex = TexId.ESD_MAT, tileU = 2f, tileV = 2f, roughness = 0.78f)
-                // Router under service + blinking LEDs
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.87f, z, 0.38f, 0.09f, 0.25f, rot, 0.14f, 0.18f, 0.26f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(MeshLibrary.unitCylinder, x - 0.12f, 0.98f, z - 0.08f, 0.03f, 0.18f, 0.03f, rot, 0.1f, 0.12f, 0.16f)
-                shader.drawMesh(MeshLibrary.unitCylinder, x + 0.12f, 0.98f, z - 0.08f, 0.03f, 0.18f, 0.03f, rot, 0.1f, 0.12f, 0.16f)
+                // Sculpted Router under service + SMA antennas
+                shader.drawMesh(Asset3dManager.getMesh("router_shell", lod), x, 0.87f, z, 0.42f, 0.10f, 0.28f, rot, 0.16f, 0.22f, 0.30f, tex = TexId.PLASTIC_ROUGH)
+                shader.drawMesh(Asset3dManager.getMesh("sma_antenna", lod), x - 0.13f, 0.98f, z - 0.10f, 0.055f, 0.22f, 0.055f, rot, 0.12f, 0.14f, 0.18f)
+                shader.drawMesh(Asset3dManager.getMesh("sma_antenna", lod), x + 0.13f, 0.98f, z - 0.10f, 0.055f, 0.22f, 0.055f, rot, 0.12f, 0.14f, 0.18f)
                 // Soldering Station + Red Parts Organizer + Coffee Cup
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.56f, 0.87f, z - 0.10f, 0.26f, 0.12f, 0.24f, rot, 0.16f, 0.48f, 0.88f, tex = TexId.PLASTIC_ROUGH)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.58f, 0.85f, z - 0.05f, 0.28f, 0.08f, 0.32f, rot, 0.82f, 0.22f, 0.20f)
@@ -454,9 +474,7 @@ object Model3dDrawer {
                     val offset = i * 0.56f
                     val ox = x + cos(Math.toRadians(rot.toDouble())).toFloat() * offset
                     val oz = z - sin(Math.toRadians(rot.toDouble())).toFloat() * offset
-                    shader.drawMesh(MeshLibrary.unitRoundedBox, ox, 0.42f, oz, 0.44f, 0.07f, 0.44f, rot, 0.56f, 0.42f, 0.30f, tex = TexId.FABRIC_WEAVE)
-                    shader.drawMesh(MeshLibrary.unitRoundedBox, ox, 0.68f, oz, 0.44f, 0.46f, 0.08f, rot, 0.56f, 0.42f, 0.30f, tex = TexId.FABRIC_WEAVE)
-                    shader.drawMesh(MeshLibrary.unitCylinder, ox, 0.21f, oz, 0.34f, 0.42f, 0.34f, rot, 0.20f, 0.22f, 0.28f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                    shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), ox, 0.42f, oz, 0.50f, 0.78f, 0.50f, rot, 0.56f, 0.42f, 0.30f, tex = TexId.FABRIC_WEAVE)
                 }
             }
             FurnitureType.LED_WORK_LAMP -> {
@@ -467,8 +485,8 @@ object Model3dDrawer {
             FurnitureType.WALL_PLANT -> {
                 val sway = sin(animTime * 1.8f + x) * 3f
                 shader.drawMesh(MeshLibrary.unitCylinder, x, 0.24f, z, 0.42f, 0.48f, 0.42f, 0f, 0.78f, 0.52f, 0.32f, tex = TexId.WOOD_WARM)
-                shader.drawMesh(MeshLibrary.unitSphere, x, 0.68f, z, 0.54f, 0.56f, 0.54f, sway, 0.18f, 0.64f, 0.30f, tex = TexId.FABRIC_WEAVE)
-                shader.drawMesh(MeshLibrary.unitSphere, x + 0.12f, 0.88f, z - 0.08f, 0.38f, 0.42f, 0.38f, -sway, 0.24f, 0.76f, 0.36f, tex = TexId.FABRIC_WEAVE)
+                shader.drawMesh(MeshLibrary.meshLeafCluster, x, 0.62f, z, 0.66f, 0.56f, 0.66f, sway, 0.85f, 0.95f, 0.85f, tex = TexId.TREE_FOLIAGE, roughness = 0.68f)
+                shader.drawMesh(MeshLibrary.meshLeafCluster, x + 0.04f, 0.84f, z - 0.02f, 0.50f, 0.46f, 0.50f, 45f - sway, 0.95f, 1.0f, 0.92f, tex = TexId.TREE_FOLIAGE, roughness = 0.65f)
             }
             FurnitureType.PROMO_BOARD -> {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.55f, z, 1.25f, 0.85f, 0.08f, rot, 0.82f, 0.68f, 0.48f, tex = TexId.WOOD_WARM)
@@ -481,8 +499,7 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.unitCylinder, x, 1.32f, z + 0.04f, 0.48f, 0.48f, 0.14f, rot + fanSpin, 0.42f, 0.76f, 0.94f)
             }
             FurnitureType.CUSTOMER_SOFA -> {
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.26f, z, type.width, 0.36f, 0.75f, rot, 0.22f, 0.50f, 0.76f, tex = TexId.FABRIC_WEAVE)
-                shader.drawMesh(MeshLibrary.unitRoundedBox, x, 0.60f, z - 0.28f, type.width, 0.48f, 0.18f, rot, 0.18f, 0.42f, 0.68f, tex = TexId.FABRIC_WEAVE)
+                shader.drawMesh(Asset3dManager.getMesh("sofa_plush", lod), x, 0.34f, z, type.width, 0.72f, 0.82f, rot, 0.22f, 0.50f, 0.76f, tex = TexId.FABRIC_WEAVE, roughness = 0.82f)
             }
             FurnitureType.SERVER_RACK -> {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.05f, z, 0.84f, 2.1f, 0.84f, rot, 0.84f, 0.88f, 0.92f, tex = TexId.SERVER_RACK, tileU = 1f, tileV = 2f, metallic = 0.6f)
@@ -565,7 +582,8 @@ object Model3dDrawer {
         yaw: Float,
         gripCurl: Float,
         tool: WorkbenchTool?,
-        animTime: Float
+        animTime: Float,
+        toolSpinDeg: Float = 0f
     ) {
         val dir = if (isRightHand) 1f else -1f
         val skinR = 0.90f; val skinG = 0.73f; val skinB = 0.59f
@@ -601,8 +619,8 @@ object Model3dDrawer {
         val tz = baseZ - 0.08f
         when (tool) {
             WorkbenchTool.OBENG -> {
-                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.076f, 0.23f, 0.076f, yaw, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.022f, 0.29f, 0.022f, yaw, 0.88f, 0.90f, 0.94f, rotX = 54f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.076f, 0.23f, 0.076f, yaw + toolSpinDeg, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
+                shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.022f, 0.29f, 0.022f, yaw + toolSpinDeg, 0.88f, 0.90f, 0.94f, rotX = 54f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
             }
             WorkbenchTool.CRIMPING -> {
                 val squeeze = abs(sin(animTime * 4f)) * 10f
@@ -745,9 +763,11 @@ object Model3dDrawer {
                 if (isLidOpen) {
                     // Internal Textured PCB Mainboard
                     shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.12f * scale, tz, 1.24f * scale, 0.035f * scale, 0.80f * scale, rotY, 0.94f, 0.98f, 0.94f, tex = TexId.PCB_BOARD, roughness = 0.34f)
-                    // Copper Heatsink + Shrouded JST Connector + RF Shield
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx - 0.42f * scale, ty + 0.16f * scale, tz + 0.16f * scale, 0.24f * scale, 0.06f * scale, 0.24f * scale, rotY, 0.86f, 0.66f, 0.22f, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
+                    // Sculpted Finned Aluminum Heatsink + Shrouded JST Connector + Tactile Reset Switch
+                    shader.drawMesh(MeshLibrary.meshHeatsinkFinned, tx - 0.42f * scale, ty + 0.18f * scale, tz + 0.16f * scale, 0.26f * scale, 0.10f * scale, 0.26f * scale, rotY, 0.86f, 0.72f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.88f)
                     shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.40f * scale, ty + 0.18f * scale, tz - 0.22f * scale, 0.16f * scale, 0.10f * scale, 0.14f * scale, rotY, 0.94f, 0.92f, 0.86f)
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx + 0.48f * scale, ty + 0.15f * scale, tz - 0.26f * scale, 0.09f * scale, 0.04f * scale, 0.09f * scale, rotY, 0.22f, 0.24f, 0.28f, tex = TexId.BRUSHED_METAL)
+                    shader.drawMesh(MeshLibrary.unitCylinder, tx + 0.48f * scale, ty + 0.18f * scale, tz - 0.26f * scale, 0.045f * scale, 0.03f * scale, 0.045f * scale, rotY, 0.88f, 0.22f, 0.22f)
 
                     // Render each realistic PCB electronic component
                     repairWork.components.forEach { cmp ->
@@ -841,7 +861,7 @@ object Model3dDrawer {
                     }
                 }
 
-                // Multi-Antenna Array matching RouterVariant (2, 4, or 6 Antennas)
+                // Multi-Antenna Array matching RouterVariant (2, 4, or 6 Sculpted SMA Dipole Antennas)
                 val antTilt = (1f - signalQuality) * 42f
                 val antPositions = when (repairWork.routerVariant.antennaCount) {
                     2 -> listOf(-0.42f, 0.42f)
@@ -850,7 +870,8 @@ object Model3dDrawer {
                 }
                 for ((idx, ax) in antPositions.withIndex()) {
                     val tilt = if (idx % 2 == 0) antTilt else -antTilt
-                    shader.drawMesh(MeshLibrary.meshLimbTapered, tx + ax * scale, ty + 0.44f * scale, tz - 0.44f * scale, 0.075f * scale, 0.66f * scale, 0.075f * scale, rotY, 0.10f, 0.12f, 0.18f, rotX = tilt, tex = TexId.PLASTIC_ROUGH)
+                    shader.drawMesh(MeshLibrary.meshSmaAntenna, tx + ax * scale, ty + 0.42f * scale, tz - 0.44f * scale, 0.12f * scale, 0.68f * scale, 0.10f * scale, rotY, 0.12f, 0.14f, 0.20f, rotX = tilt, tex = TexId.PLASTIC_ROUGH)
+                    shader.drawMesh(MeshLibrary.unitCylinder, tx + ax * scale, ty + 0.11f * scale, tz - 0.44f * scale, 0.06f * scale, 0.07f * scale, 0.06f * scale, rotY, 0.88f, 0.72f, 0.22f, metallic = 0.92f)
                 }
 
                 // Glowing Status LEDs
@@ -936,6 +957,176 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.unitCylinder, x - 0.58f, y + 0.20f, z + 0.52f, 0.38f, 0.14f, 0.38f, rotY, 0.12f, 0.14f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
                 shader.drawMesh(MeshLibrary.unitCylinder, x + 0.58f, y + 0.20f, z + 0.52f, 0.38f, 0.14f, 0.38f, rotY, 0.12f, 0.14f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
             }
+        }
+    }
+
+    /**
+     * Smooth 3D catenary spline cable connecting two arbitrary world coordinates with natural gravity sag.
+     */
+    fun drawCatenarySpan3D(
+        shader: GlShaderProgram,
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        thickness: Float = 0.045f,
+        r: Float = 0.10f, g: Float = 0.12f, b: Float = 0.16f,
+        emissive: Float = 0f,
+        lod: LodTier = LodTier.HIGH
+    ) {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val dz = z2 - z1
+        val horiz = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.05f)
+        val totalLen = kotlin.math.sqrt(horiz * horiz + dy * dy).coerceAtLeast(0.05f)
+        val yaw = -Math.toDegrees(kotlin.math.atan2(dz.toDouble(), dx.toDouble())).toFloat()
+        val pitch = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), horiz.toDouble())).toFloat()
+        shader.drawMesh(
+            mesh = Asset3dManager.getMesh("catenary_cable", lod),
+            tx = (x1 + x2) * 0.5f,
+            ty = (y1 + y2) * 0.5f,
+            tz = (z1 + z2) * 0.5f,
+            sx = totalLen,
+            sy = thickness,
+            sz = thickness,
+            rotY = yaw,
+            r = r, g = g, b = b,
+            emissive = emissive,
+            rotZ = pitch,
+            tex = TexId.RUBBER_CABLE
+        )
+    }
+
+    /**
+     * Lively lightweight Indonesian neighborhood street, houses, trees, passing sedans & pedestrians visible outside the workshop glass door/window.
+     */
+    fun drawExteriorNeighborhood3D(
+        shader: GlShaderProgram,
+        hw: Float,
+        hd: Float,
+        animTime: Float,
+        minuteOfDay: Int,
+        weather: WeatherType,
+        graphicsQuality: Int,
+        camX: Float,
+        camZ: Float
+    ) {
+        val hour = minuteOfDay / 60f
+        val isNight = hour >= 18f || hour < 6f
+        val winGlow = if (isNight) 0.78f else if (weather.rainIntensity > 0.4f) 0.42f else 0.18f
+
+        // Street asphalt & opposite sidewalk along the -X exterior frontage
+        val roadX = -hw - 3.9f
+        shader.drawMesh(MeshLibrary.unitCube, roadX, -0.10f, 0f, 4.1f, 0.16f, 24f, 0f, 0.84f, 0.85f, 0.88f, tex = TexId.ASPHALT, tileU = 2f, tileV = 10f, roughness = 0.72f)
+        shader.drawMesh(MeshLibrary.unitCube, roadX - 3.2f, -0.06f, 0f, 2.5f, 0.22f, 24f, 0f, 0.26f, 0.48f, 0.28f, roughness = 0.88f)
+        for (dz in -9..9 step 3) {
+            shader.drawMesh(MeshLibrary.unitCube, roadX, -0.01f, dz.toFloat(), 0.14f, 0.01f, 1.35f, 0f, 0.94f, 0.86f, 0.28f)
+        }
+
+        // Exterior ISP poles & sagging catenary fiber wires visible past window/door
+        val poleX = -hw - 2.15f
+        for (pz in listOf(-6.2f, 0.9f, 7.6f)) {
+            if (!Asset3dManager.shouldCullExterior(graphicsQuality, poleX, pz, camX, camZ)) {
+                shader.drawMesh(MeshLibrary.unitCylinder, poleX, 2.0f, pz, 0.14f, 4.0f, 0.14f, 0f, 0.36f, 0.38f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, poleX + 0.06f, 2.65f, pz, 0.18f, 0.28f, 0.22f, 0f, 0.92f, 0.94f, 0.96f, tex = TexId.ODP_BOX_LABEL)
+            }
+        }
+        drawCatenarySpan3D(shader, poleX, 3.85f, -6.2f, poleX, 3.85f, 0.9f, 0.045f, 0.10f, 0.12f, 0.16f)
+        drawCatenarySpan3D(shader, poleX, 3.85f, 0.9f, poleX, 3.85f, 7.6f, 0.045f, 0.10f, 0.12f, 0.16f)
+
+        // Neighboring Indonesian houses across the street (culled by graphicsQuality)
+        val neighborDefs = listOf(
+            Triple(-5.4f, Triple(0.92f, 0.88f, 0.80f), Triple(0.76f, 0.30f, 0.22f)),
+            Triple(0.2f, Triple(0.84f, 0.90f, 0.94f), Triple(0.24f, 0.34f, 0.46f)),
+            Triple(5.8f, Triple(0.94f, 0.84f, 0.68f), Triple(0.20f, 0.52f, 0.38f))
+        )
+        val houseX = roadX - 3.65f
+        for ((nz, wallCol, roofCol) in neighborDefs) {
+            if (!Asset3dManager.shouldCullExterior(graphicsQuality, houseX, nz, camX, camZ)) {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, houseX, 1.25f, nz, 2.6f, 2.5f, 3.0f, 0f, wallCol.first, wallCol.second, wallCol.third, tex = TexId.BRICK_WALL, tileU = 2f, tileV = 2f)
+                shader.drawMesh(MeshLibrary.unitPrism, houseX, 3.05f, nz, 2.95f, 1.1f, 3.35f, 90f, roofCol.first, roofCol.second, roofCol.third, tex = TexId.ROOF_TILES)
+                shader.drawMesh(MeshLibrary.unitCube, houseX + 1.32f, 1.35f, nz, 0.05f, 0.68f, 0.85f, 0f, 0.98f, 0.88f, 0.58f, 1f, winGlow)
+            }
+        }
+
+        // Low-poly Neighborhood Trees with LOD switching
+        val treeSpots = listOf(
+            (roadX - 2.25f) to -2.6f,
+            (roadX - 2.25f) to 3.0f,
+            (roadX + 2.2f) to -hd - 2.1f
+        )
+        for ((tx, tz) in treeSpots) {
+            if (!Asset3dManager.shouldCullExterior(graphicsQuality, tx, tz, camX, camZ)) {
+                val lod = Asset3dManager.computeLod(graphicsQuality, tx, tz, camX, camZ)
+                shader.drawMesh(MeshLibrary.unitCylinder, tx, 0.72f, tz, 0.24f, 1.44f, 0.24f, 0f, 0.48f, 0.30f, 0.18f, tex = TexId.WOOD_WARM)
+                shader.drawMesh(Asset3dManager.getMesh("tree_canopy", lod), tx, 1.85f, tz, 1.55f, 1.45f, 1.55f, (animTime * 4f + tz) % 360f, 0.90f, 0.96f, 0.88f, tex = TexId.TREE_FOLIAGE)
+            }
+        }
+
+        // Animated passing Sedan Cars along exterior street (when graphicsQuality >= 1 or 1 car on Low)
+        val carCount = if (graphicsQuality == 0) 1 else 2
+        val carColors = listOf(Triple(0.18f, 0.54f, 0.88f), Triple(0.84f, 0.26f, 0.24f))
+        for (c in 0 until carCount) {
+            val zTravel = -12f + ((animTime * (2.6f + c * 0.9f) + c * 11f) % 24f)
+            val cx = roadX + if (c == 0) -0.82f else 0.82f
+            val dirZ = if (c == 0) zTravel else -zTravel
+            val yaw = if (c == 0) 270f else 90f
+            if (!Asset3dManager.shouldCullExterior(graphicsQuality, cx, dirZ, camX, camZ)) {
+                val lod = Asset3dManager.computeLod(graphicsQuality, cx, dirZ, camX, camZ)
+                val col = carColors[c % carColors.size]
+                shader.drawMesh(Asset3dManager.getMesh("car_sedan", lod), cx, 0.46f, dirZ, 1.65f, 0.74f, 0.88f, yaw, col.first, col.second, col.third, metallic = 0.45f, roughness = 0.32f)
+                shader.drawMesh(MeshLibrary.unitCylinder, cx - 0.35f, 0.18f, dirZ + 0.45f, 0.28f, 0.12f, 0.28f, yaw, 0.10f, 0.12f, 0.15f, rotX = 90f)
+                shader.drawMesh(MeshLibrary.unitCylinder, cx + 0.35f, 0.18f, dirZ - 0.45f, 0.28f, 0.12f, 0.28f, yaw, 0.10f, 0.12f, 0.15f, rotX = 90f)
+                if (isNight || weather.rainIntensity > 0.4f) {
+                    val beamZ = dirZ + if (c == 0) 0.86f else -0.86f
+                    shader.drawMesh(MeshLibrary.unitSphere, cx, 0.38f, beamZ, 0.16f, 0.10f, 0.12f, 0f, 1.0f, 0.94f, 0.65f, 0.9f, 0.85f)
+                }
+            }
+        }
+
+        // Rear (-Z) neighborhood backyard lawn, fence, alley road, houses, ODP pole & trees visible through rear workshop window
+        val rearZ = -hd - 3.6f
+        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.10f, -hd - 1.3f, hw * 2.4f, 0.16f, 2.4f, 0f, 0.28f, 0.50f, 0.30f, roughness = 0.88f)
+        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.10f, rearZ - 0.6f, hw * 2.6f, 0.16f, 3.2f, 0f, 0.82f, 0.84f, 0.88f, tex = TexId.ASPHALT, tileU = 8f, tileV = 2f, roughness = 0.74f)
+        shader.drawMesh(MeshLibrary.unitBeveledBox, 0f, 0.42f, -hd - 2.35f, hw * 2.1f, 0.76f, 0.12f, 0f, 0.72f, 0.54f, 0.38f, tex = TexId.WOOD_WARM)
+
+        val rearPoleX = -hw + 0.9f
+        val rearPoleZ = -hd - 1.75f
+        if (!Asset3dManager.shouldCullExterior(graphicsQuality, rearPoleX, rearPoleZ, camX, camZ)) {
+            shader.drawMesh(MeshLibrary.unitCylinder, rearPoleX, 1.95f, rearPoleZ, 0.13f, 3.9f, 0.13f, 0f, 0.36f, 0.38f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+            shader.drawMesh(MeshLibrary.unitBeveledBox, rearPoleX, 2.55f, rearPoleZ + 0.08f, 0.22f, 0.26f, 0.16f, 0f, 0.92f, 0.94f, 0.96f, tex = TexId.ODP_BOX_LABEL)
+            drawCatenarySpan3D(shader, rearPoleX, 3.65f, rearPoleZ, -hw + 0.9f, 2.75f, -hd, 0.04f, 0.10f, 0.12f, 0.16f)
+        }
+
+        val rearHouses = listOf(
+            Triple(-2.4f, Triple(0.88f, 0.84f, 0.78f), Triple(0.68f, 0.28f, 0.22f)),
+            Triple(2.4f, Triple(0.80f, 0.88f, 0.94f), Triple(0.22f, 0.36f, 0.50f))
+        )
+        for ((hx, wCol, rCol) in rearHouses) {
+            val hz = rearZ - 4.1f
+            if (!Asset3dManager.shouldCullExterior(graphicsQuality, hx, hz, camX, camZ)) {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx, 1.25f, hz, 3.0f, 2.5f, 2.5f, 0f, wCol.first, wCol.second, wCol.third, tex = TexId.BRICK_WALL, tileU = 2f, tileV = 2f)
+                shader.drawMesh(MeshLibrary.unitPrism, hx, 3.05f, hz, 3.35f, 1.1f, 2.85f, 0f, rCol.first, rCol.second, rCol.third, tex = TexId.ROOF_TILES)
+                shader.drawMesh(MeshLibrary.unitCube, hx, 1.35f, hz + 1.28f, 0.85f, 0.68f, 0.05f, 0f, 0.98f, 0.88f, 0.58f, 1f, winGlow)
+            }
+        }
+
+        for (tx in listOf(-3.2f, 0.2f, 3.4f)) {
+            val tz = -hd - 2.0f
+            if (!Asset3dManager.shouldCullExterior(graphicsQuality, tx, tz, camX, camZ)) {
+                val lod = Asset3dManager.computeLod(graphicsQuality, tx, tz, camX, camZ)
+                shader.drawMesh(MeshLibrary.unitCylinder, tx, 0.70f, tz, 0.22f, 1.40f, 0.22f, 0f, 0.48f, 0.30f, 0.18f, tex = TexId.WOOD_WARM)
+                shader.drawMesh(Asset3dManager.getMesh("tree_canopy", lod), tx, 1.80f, tz, 1.45f, 1.35f, 1.45f, (animTime * 3.5f + tx) % 360f, 0.88f, 0.96f, 0.86f, tex = TexId.TREE_FOLIAGE)
+            }
+        }
+
+        // Animated strolling neighborhood pedestrian on the front sidewalk
+        val pedZ = -4.5f + ((animTime * 1.15f) % 9.0f)
+        val pedX = -hw - 1.10f
+        if (!Asset3dManager.shouldCullExterior(graphicsQuality, pedX, pedZ, camX, camZ)) {
+            val stride = sin(animTime * 5.2f) * 18f
+            shader.drawMesh(MeshLibrary.meshLimbTapered, pedX - 0.08f, 0.28f, pedZ, 0.13f, 0.52f, 0.13f, 0f, 0.18f, 0.24f, 0.36f, rotX = stride)
+            shader.drawMesh(MeshLibrary.meshLimbTapered, pedX + 0.08f, 0.28f, pedZ, 0.13f, 0.52f, 0.13f, 0f, 0.18f, 0.24f, 0.36f, rotX = -stride)
+            shader.drawMesh(MeshLibrary.meshHumanTorso, pedX, 0.82f, pedZ, 0.38f, 0.52f, 0.24f, 0f, 0.16f, 0.62f, 0.88f, tex = TexId.FABRIC_WEAVE)
+            shader.drawMesh(MeshLibrary.meshHumanHead, pedX, 1.24f, pedZ, 0.26f, 0.28f, 0.26f, 0f, 0.90f, 0.73f, 0.59f, tex = TexId.SKIN_TONE)
         }
     }
 }

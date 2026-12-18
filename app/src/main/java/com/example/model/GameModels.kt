@@ -189,6 +189,20 @@ enum class WorkbenchTool(val label: String) {
     BRUSH("Kuas/Pembersih")
 }
 
+enum class NpcOutfitStyle {
+    CASUAL,
+    WORK_SHIRT,
+    BATIK_ID,
+    SENIOR_JACKET,
+    HIJAB_CASUAL
+}
+
+enum class NpcAgeGroup(val heightScale: Float) {
+    YOUNG(0.96f),
+    ADULT(1.01f),
+    SENIOR(0.95f)
+}
+
 @Keep
 data class NpcCustomerAgent(
     val id: String = "",
@@ -205,7 +219,11 @@ data class NpcCustomerAgent(
     val paymentMethod: PaymentMethod = PaymentMethod.QRIS,
     val amountDue: Long = 250_000L,
     val intentRepair: Boolean = false,
-    val waitTicks: Int = 0
+    val waitTicks: Int = 0,
+    val outfitStyle: NpcOutfitStyle = NpcOutfitStyle.CASUAL,
+    val ageGroup: NpcAgeGroup = NpcAgeGroup.ADULT,
+    val heightFactor: Float = 1.0f,
+    val isSpeaking: Boolean = false
 )
 
 enum class RouterVariant(val label: String, val antennaCount: Int) {
@@ -302,7 +320,12 @@ data class RepairWorkState(
     val measuredTargetId: String? = null,
     val lcdDisplayText: String = "0.00 V",
     val measuringActive: Boolean = false,
-    val sparePartsCostAccumulated: Long = 0L
+    val sparePartsCostAccumulated: Long = 0L,
+    val workbenchYaw: Float = 0f,
+    val workbenchPitch: Float = 0f,
+    val fieldStage: Int = 0,
+    val fieldConnections: Set<String> = emptySet(),
+    val ladderElevation: Float = 0f
 )
 
 enum class MinigameType(
@@ -935,7 +958,15 @@ data class GameState(
     val monthlyExpenses: Long = 0L,
     val lastClosingSummary: DailyFinanceSummary? = null,
     val notifications: List<String> = listOf("Selamat datang di Nayrex Network! Tap Komputer, Meja Servis, atau Konter Kasir untuk mulai bekerja."),
-    val phoneMessages: List<String> = listOf("Pak Budi (Perkampungan): Mas Derrex, rumah saya butuh pasang WiFi baru hari ini ya!")
+    val phoneMessages: List<String> = listOf("Pak Budi (Perkampungan): Mas Derrex, rumah saya butuh pasang WiFi baru hari ini ya!"),
+    val dailyChallengeTitle: String = "Selesaikan 2 Tiket Pelanggan Hari Ini",
+    val dailyChallengeProgress: Int = 0,
+    val dailyChallengeTarget: Int = 2,
+    val dailyChallengeClaimed: Boolean = false,
+    val weeklyJobsCompleted: Int = 0,
+    val weeklyJobsTarget: Int = 8,
+    val loyalCustomersCount: Int = 0,
+    val unlockedAchievementIds: List<String> = emptyList()
 ) {
     val activeCustomersCount: Int get() = customers.count { it.status == CustomerStatus.ACTIVE || it.status == CustomerStatus.DUE_SOON }
     val usedBandwidthMbps: Int get() = customers.filter { it.status == CustomerStatus.ACTIVE || it.status == CustomerStatus.DUE_SOON }

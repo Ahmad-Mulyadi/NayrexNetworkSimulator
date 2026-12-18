@@ -3,9 +3,12 @@ package com.example.ui
 import android.opengl.GLSurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -124,8 +127,18 @@ fun NayrexGameRoot(
         }
     }
 
+    val sceneFadeAlpha = remember { Animatable(0f) }
+    var previousSceneMode by remember { mutableStateOf(sceneMode) }
+    LaunchedEffect(sceneMode) {
+        if (sceneMode != previousSceneMode) {
+            previousSceneMode = sceneMode
+            sceneFadeAlpha.snapTo(0.85f)
+            sceneFadeAlpha.animateTo(0f, animationSpec = tween(durationMillis = 280))
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Real-time OpenGL ES 2.5D/3D World Layer + Tap-to-Interact raycast
+        // Real-time OpenGL ES 2.5D/3D World Layer + Tap-to-Interact raycast + 3D Orbit Drag
         AndroidView(
             factory = { ctx ->
                 GLSurfaceView(ctx).apply {
@@ -139,12 +152,20 @@ fun NayrexGameRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(sceneMode) {
-                    detectTapGestures { offset ->
-                        if (sceneMode == GameSceneMode.OFFICE_25D || sceneMode == GameSceneMode.FIELD_3D) {
+                    if (sceneMode == GameSceneMode.OFFICE_25D || sceneMode == GameSceneMode.FIELD_3D) {
+                        detectTapGestures { offset ->
                             val hitId = renderer.pickStationAtScreenTap(offset.x, offset.y)
                             if (hitId != null) {
                                 vm.walkDerrexToStation(hitId, renderer)
                             }
+                        }
+                    }
+                }
+                .pointerInput(sceneMode) {
+                    if (sceneMode == GameSceneMode.REPAIR_3D) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            vm.rotateWorkbenchOrbit(dragAmount.x * 0.35f, dragAmount.y * 0.25f)
                         }
                     }
                 }
@@ -197,13 +218,17 @@ fun NayrexGameRoot(
                 )
             }
 
-            // Field 3D install spot survey
+            // Field 3D utility pole, ODP cable linking & indoor spot survey
             if (sceneMode == GameSceneMode.FIELD_3D && fieldSession != null) {
                 val job = state.jobs.firstOrNull { it.id == fieldSession!!.jobId }
                 if (job != null && dialogue == null) {
                     FieldStepBannerOverlay(
                         session = fieldSession!!,
                         job = job,
+                        repairWork = repairWork,
+                        onSetLadderElevation = vm::setFieldLadderElevation,
+                        onConnectFieldCable = vm::connectFieldCableSpan,
+                        onPlaySfx = vm::playWorkshopSfx,
                         onChooseSpot = { spot -> vm.chooseInstallSpotAndStartMinigames(spot) }
                     )
                 }
@@ -236,7 +261,9 @@ fun NayrexGameRoot(
                         onMeasureComponent = vm::measurePcbComponent,
                         onSelectComponent = vm::selectPcbComponent,
                         onRemoveComponent = vm::removeSelectedComponent,
-                        onInstallComponent = vm::installReplacementComponent
+                        onInstallComponent = vm::installReplacementComponent,
+                        onRotateOrbit = vm::rotateWorkbenchOrbit,
+                        onResetOrbit = vm::resetWorkbenchOrbit
                     )
                 }
             }
@@ -399,6 +426,23 @@ fun NayrexGameRoot(
             }
         }
 
+        if (sceneFadeAlpha.value > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(NayrexObsidian.copy(alpha = sceneFadeAlpha.value)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (sceneFadeAlpha.value > 0.35f) {
+                    CircularProgressIndicator(
+                        color = NayrexCyanBright,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+        }
+
         if (!isAppLoading && pendingCrashReport != null) {
             CrashRecoveryModal(
                 report = pendingCrashReport!!,
@@ -535,7 +579,8 @@ private fun GameHudOverlay(
 
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(cardBg)
                         .border(1.dp, NayrexCyan.copy(alpha = 0.65f), CircleShape)
@@ -548,7 +593,8 @@ private fun GameHudOverlay(
 
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(cardBg)
                         .border(1.dp, NayrexCyanBright.copy(alpha = 0.72f), CircleShape)
@@ -834,6 +880,7 @@ private fun IspSpeedButton(label: String, active: Boolean, tag: String, onClick:
         color = if (active) NayrexCyanBright else Color.Transparent,
         shape = RoundedCornerShape(7.dp),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {

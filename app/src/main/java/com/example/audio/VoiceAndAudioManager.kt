@@ -44,7 +44,11 @@ enum class SoundEffect {
     CASING_SNAP,
     PCB_THUD,
     METER_DIAL,
-    WIRE_SNIP
+    WIRE_SNIP,
+    COMPONENT_PICK,
+    COMPONENT_SNAP,
+    CABLE_RUSTLE,
+    LADDER_STEP
 }
 
 class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
@@ -435,10 +439,16 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     private val activeSfxCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val lastSfxMs = java.util.concurrent.ConcurrentHashMap<SoundEffect, Long>()
 
     fun playSfx(effect: SoundEffect) {
         val vol = sfxVolume
         if (vol <= 0.02f || released) return
+        val nowMs = System.currentTimeMillis()
+        val prevMs = lastSfxMs[effect] ?: 0L
+        val minCooldown = if (effect == SoundEffect.SCREW_TURN || effect == SoundEffect.CABLE_RUSTLE) 65L else 95L
+        if (nowMs - prevMs < minCooldown) return
+        lastSfxMs[effect] = nowMs
         if (activeSfxCount.get() >= 3) return
         scope.launch {
             if (activeSfxCount.incrementAndGet() > 4) {
@@ -515,6 +525,20 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                 SoundEffect.WIRE_SNIP -> {
                     playNoiseBurst(38, vol * 0.32f, lowPass = 0.28)
                     playTone(1540.0, 24, vol * 0.30f)
+                }
+                SoundEffect.COMPONENT_PICK -> {
+                    playTone(680.0 + Random.nextDouble(-35.0, 35.0), 28, vol * 0.32f)
+                }
+                SoundEffect.COMPONENT_SNAP -> {
+                    playTone(860.0, 24, vol * 0.42f)
+                    playTone(1320.0, 42, vol * 0.38f)
+                }
+                SoundEffect.CABLE_RUSTLE -> {
+                    playNoiseBurst(70, vol * 0.26f, lowPass = 0.62)
+                }
+                SoundEffect.LADDER_STEP -> {
+                    playTone(215.0 + Random.nextDouble(-15.0, 20.0), 40, vol * 0.36f)
+                    playNoiseBurst(26, vol * 0.24f, lowPass = 0.42)
                 }
                 }
             } finally {

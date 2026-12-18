@@ -338,7 +338,11 @@ class GameViewModel(
             carryingRouter = true,
             paymentMethod = PaymentMethod.QRIS,
             amountDue = 250_000L,
-            intentRepair = true
+            intentRepair = true,
+            outfitStyle = NpcOutfitStyle.BATIK_ID,
+            ageGroup = NpcAgeGroup.ADULT,
+            heightFactor = 1.02f,
+            isSpeaking = true
         ),
         NpcCustomerAgent(
             id = "npc_init_2",
@@ -352,7 +356,11 @@ class GameViewModel(
             yaw = 90f,
             carryingRouter = false,
             paymentMethod = PaymentMethod.CASH,
-            amountDue = 185_000L
+            amountDue = 185_000L,
+            outfitStyle = NpcOutfitStyle.HIJAB_CASUAL,
+            ageGroup = NpcAgeGroup.ADULT,
+            heightFactor = 0.96f,
+            isSpeaking = false
         )
     )
 
@@ -549,6 +557,14 @@ class GameViewModel(
         }
     }
 
+    private data class NpcProfileSeed(
+        val name: String,
+        val isFemale: Boolean,
+        val outfit: NpcOutfitStyle,
+        val age: NpcAgeGroup,
+        val heightFactor: Float
+    )
+
     private fun tickNpcCustomerAgents() {
         val hw = _gameState.value.officeLevel.halfWidth
         val doorX = -hw + 0.05f
@@ -557,27 +573,38 @@ class GameViewModel(
         var doorNeedsOpen = false
 
         val list = _npcAgents.value.toMutableList()
-        val visitorNames = listOf("Mas Dimas", "Ibu Rani", "Pak Wahyu", "Mbak Sinta", "Bang Agus", "Ibu Dewi", "Mas Tegar")
+        val visitorSeeds = listOf(
+            NpcProfileSeed("Mas Dimas", false, NpcOutfitStyle.CASUAL, NpcAgeGroup.YOUNG, 1.01f),
+            NpcProfileSeed("Ibu Rani", true, NpcOutfitStyle.HIJAB_CASUAL, NpcAgeGroup.ADULT, 0.96f),
+            NpcProfileSeed("Pak Wahyu", false, NpcOutfitStyle.SENIOR_JACKET, NpcAgeGroup.SENIOR, 0.97f),
+            NpcProfileSeed("Mbak Sinta", true, NpcOutfitStyle.BATIK_ID, NpcAgeGroup.YOUNG, 0.95f),
+            NpcProfileSeed("Bang Agus", false, NpcOutfitStyle.WORK_SHIRT, NpcAgeGroup.ADULT, 1.04f),
+            NpcProfileSeed("Ibu Dewi", true, NpcOutfitStyle.BATIK_ID, NpcAgeGroup.SENIOR, 0.94f),
+            NpcProfileSeed("Mas Tegar", false, NpcOutfitStyle.CASUAL, NpcAgeGroup.YOUNG, 1.02f)
+        )
 
         // Spawn arriving customer occasionally if fewer than 3 inside
-        if (list.size < 3 && _gameState.value.minuteOfDay < 16 * 60 + 40 && Random.nextFloat() < 0.22f) {
-            val vName = visitorNames.random()
-            val isFem = vName.startsWith("Ibu") || vName.startsWith("Mbak")
+        if (list.size < 3 && _gameState.value.minuteOfDay < 16 * 60 + 40 && Random.nextFloat() < 0.24f) {
+            val seed = visitorSeeds.random()
             val amt = listOf(185_000L, 250_000L, 295_000L).random()
             list += NpcCustomerAgent(
                 id = nextId("npc"),
-                name = vName,
-                isFemale = isFem,
+                name = seed.name,
+                isFemale = seed.isFemale,
                 shirtIndex = Random.nextInt(0, 5),
                 hairIndex = Random.nextInt(0, 3),
                 state = NpcState.ARRIVING,
-                x = -hw - 1.35f,
+                x = -hw - 1.45f,
                 z = doorZ,
                 yaw = 90f,
                 carryingRouter = Random.nextFloat() < 0.55f,
                 paymentMethod = if (Random.nextFloat() < 0.55f) PaymentMethod.QRIS else PaymentMethod.CASH,
                 amountDue = amt,
-                intentRepair = Random.nextFloat() < 0.5f
+                intentRepair = Random.nextFloat() < 0.5f,
+                outfitStyle = seed.outfit,
+                ageGroup = seed.age,
+                heightFactor = seed.heightFactor,
+                isSpeaking = false
             )
         }
 
@@ -586,35 +613,36 @@ class GameViewModel(
             val npc = iterator.next()
             when (npc.state) {
                 NpcState.ARRIVING -> {
-                    val nx = (npc.x + 0.48f).coerceAtMost(doorX - 0.15f)
+                    val nx = (npc.x + 0.45f).coerceAtMost(doorX - 0.12f)
                     if (nx >= doorX - 0.35f) {
                         doorNeedsOpen = true
-                        // Camera stays steady at isometric overview — never snaps/zooms to door
-                        iterator.set(npc.copy(x = doorX + 0.10f, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, state = NpcState.ENTERING))
+                        iterator.set(npc.copy(x = doorX + 0.12f, z = doorZ, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, state = NpcState.ENTERING, isSpeaking = false))
                     } else {
-                        iterator.set(npc.copy(x = nx, yaw = 90f, walkPhase = npc.walkPhase + 1.4f))
+                        iterator.set(npc.copy(x = nx, z = doorZ, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, isSpeaking = false))
                     }
                 }
                 NpcState.ENTERING -> {
                     doorNeedsOpen = true
-                    val nextX = npc.x + 0.52f
-                    if (nextX >= -hw + 1.25f) {
+                    val nextX = npc.x + 0.48f
+                    if (nextX >= -hw + 1.35f) {
                         val counterFree = list.none { it.id != npc.id && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }
                         if (counterFree) {
-                            iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0))
+                            iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0, isSpeaking = true))
                         } else {
-                            iterator.set(npc.copy(x = -2.42f, z = 2.45f, yaw = 90f, state = NpcState.WAITING, waitTicks = 0))
+                            val waitSlot = list.count { it.id != npc.id && it.state == NpcState.WAITING }
+                            val seatZ = (2.15f + waitSlot * 0.55f).coerceAtMost(2.95f)
+                            iterator.set(npc.copy(x = -2.42f, z = seatZ, yaw = 90f, state = NpcState.WAITING, waitTicks = 0, isSpeaking = false))
                         }
                     } else {
-                        iterator.set(npc.copy(x = nextX, z = 0.45f, yaw = 75f, walkPhase = npc.walkPhase + 1.4f))
+                        iterator.set(npc.copy(x = nextX, z = 0.48f, yaw = 72f, walkPhase = npc.walkPhase + 1.4f, isSpeaking = false))
                     }
                 }
                 NpcState.WAITING -> {
                     val counterFree = list.none { it.id != npc.id && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }
                     if (counterFree && npc.waitTicks >= 2) {
-                        iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0))
+                        iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0, isSpeaking = true))
                     } else {
-                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1))
+                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1, isSpeaking = false))
                     }
                 }
                 NpcState.INTERACTING -> {
@@ -635,9 +663,9 @@ class GameViewModel(
                         }
                     }
                     if (npc.waitTicks >= 4) {
-                        iterator.set(npc.copy(state = NpcState.TRANSACTION, waitTicks = 0))
+                        iterator.set(npc.copy(state = NpcState.TRANSACTION, waitTicks = 0, isSpeaking = false))
                     } else {
-                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1))
+                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1, isSpeaking = true))
                     }
                 }
                 NpcState.TRANSACTION -> {
@@ -674,20 +702,20 @@ class GameViewModel(
                         }
                     }
                     if (npc.waitTicks >= 2) {
-                        iterator.set(npc.copy(state = NpcState.LEAVING, carryingRouter = false, yaw = 270f, waitTicks = 0))
+                        iterator.set(npc.copy(state = NpcState.LEAVING, carryingRouter = false, z = doorZ, yaw = 270f, waitTicks = 0, isSpeaking = false))
                     } else {
-                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1))
+                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1, isSpeaking = false))
                     }
                 }
                 NpcState.LEAVING -> {
-                    val nx = npc.x - 0.55f
+                    val nx = npc.x - 0.52f
                     if (nx <= doorX + 0.65f && nx >= doorX - 0.65f) {
                         doorNeedsOpen = true
                     }
-                    if (nx < -hw - 1.45f) {
+                    if (nx < -hw - 1.55f) {
                         iterator.remove()
                     } else {
-                        iterator.set(npc.copy(x = nx, z = doorZ, yaw = 270f, walkPhase = npc.walkPhase + 1.5f))
+                        iterator.set(npc.copy(x = nx, z = doorZ, yaw = 270f, walkPhase = npc.walkPhase + 1.5f, isSpeaking = false))
                     }
                 }
             }
@@ -821,14 +849,34 @@ class GameViewModel(
         return reading
     }
 
+    fun rotateWorkbenchOrbit(deltaYaw: Float, deltaPitch: Float = 0f) {
+        _repairWorkState.update { st ->
+            st.copy(
+                workbenchYaw = (st.workbenchYaw + deltaYaw).coerceIn(-75f, 75f),
+                workbenchPitch = (st.workbenchPitch + deltaPitch).coerceIn(-22f, 22f)
+            )
+        }
+    }
+
+    fun resetWorkbenchOrbit() {
+        _repairWorkState.update { it.copy(workbenchYaw = 0f, workbenchPitch = 0f) }
+    }
+
     fun selectPcbComponent(componentId: String) {
         audioManager.playSfx(SoundEffect.UI_CLICK)
         _repairWorkState.update { it.copy(selectedComponentId = componentId) }
     }
 
-    fun removeSelectedComponent() {
-        val targetId = _repairWorkState.value.selectedComponentId ?: return
-        audioManager.playSfx(SoundEffect.WIRE_SNIP)
+    fun removeSelectedComponent(): Boolean {
+        val stNow = _repairWorkState.value
+        val targetId = stNow.selectedComponentId ?: return false
+        val targetComp = stNow.components.firstOrNull { it.id == targetId } ?: return false
+        if (targetComp.state != PcbComponentState.DAMAGED) {
+            audioManager.playSfx(SoundEffect.MINIGAME_ERROR)
+            postBanner("${targetComp.label} masih normal! Lepas komponen yang rusak/short saja.")
+            return false
+        }
+        audioManager.playSfx(SoundEffect.COMPONENT_PICK)
         _repairWorkState.update { st ->
             st.copy(
                 activeTool = WorkbenchTool.SOLDER,
@@ -837,6 +885,7 @@ class GameViewModel(
                 }
             )
         }
+        return true
     }
 
     fun installReplacementComponent(componentId: String, spareCost: Long, isLearn: Boolean): Boolean {
@@ -853,11 +902,12 @@ class GameViewModel(
                 )
             }
         }
-        audioManager.playSfx(SoundEffect.CASING_SNAP)
+        audioManager.playSfx(SoundEffect.COMPONENT_SNAP)
         audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
         _repairWorkState.update { st ->
             st.copy(
                 activeTool = WorkbenchTool.SOLDER,
+                componentReplaced = true,
                 components = st.components.map { c ->
                     if (c.id == componentId) c.copy(state = PcbComponentState.REPLACED) else c
                 },
@@ -1268,6 +1318,11 @@ class GameViewModel(
         audioManager.playSfx(SoundEffect.NOTIFICATION)
         _activeModal.value = ActiveModal.NONE
         _activePose.value = "carrying"
+        _repairWorkState.value = buildRepairWorkStateForJob(job).copy(
+            fieldStage = 0,
+            fieldConnections = emptySet(),
+            ladderElevation = 0f
+        )
         _fieldSession.value = FieldSession(
             jobId = job.id,
             customerId = job.customerId,
@@ -1281,6 +1336,30 @@ class GameViewModel(
         )
         _sceneMode.value = GameSceneMode.FIELD_3D
         postBanner("Tiba di ${job.zone.displayName} — Tap rumah pelanggan yang bercahaya!")
+    }
+
+    fun setFieldLadderElevation(elev: Float) {
+        val clamped = elev.coerceIn(0f, 1f)
+        val prev = _repairWorkState.value.ladderElevation
+        if ((prev * 4f).toInt() != (clamped * 4f).toInt()) {
+            audioManager.playSfx(SoundEffect.LADDER_STEP)
+        }
+        _repairWorkState.update { it.copy(ladderElevation = clamped) }
+    }
+
+    fun connectFieldCableSpan(spanId: String) {
+        audioManager.playSfx(SoundEffect.CABLE_RUSTLE)
+        _repairWorkState.update { st ->
+            val nextConns = st.fieldConnections + spanId
+            val allLinked = nextConns.containsAll(setOf("odp_pole", "pole_clamp", "clamp_house"))
+            if (allLinked) {
+                audioManager.playSfx(SoundEffect.COMPONENT_SNAP)
+            }
+            st.copy(
+                fieldConnections = nextConns,
+                fieldStage = if (allLinked) 1 else st.fieldStage
+            )
+        }
     }
 
     fun exitRepairWithoutPenalty() {
@@ -1474,13 +1553,31 @@ class GameViewModel(
                     customersServed = prevStats.customersServed + 1
                 )
 
+                val newLoyalCount = updatedCustomers.count { it.satisfaction >= 90 }
+                val newDailyProg = st.dailyChallengeProgress + 1
+                val newWeeklyProg = st.weeklyJobsCompleted + 1
+                val dailyJustClaimed = !st.dailyChallengeClaimed && newDailyProg >= st.dailyChallengeTarget
+                val challengeBonus = if (dailyJustClaimed) 250_000L else 0L
+                val challengeXp = if (dailyJustClaimed) 45 else 0
+                val finalBalance = nextBalance + challengeBonus
+
+                val unlocked = st.unlockedAchievementIds.toMutableSet()
+                if (gradeStr == "S") unlocked += "first_perfect"
+                if (newStats.completedCount >= 5) unlocked += "network_builder_5"
+                if (newStats.completedCount >= 10) unlocked += "network_builder_10"
+                if (newLoyalCount >= 5) unlocked += "loyal_vip_5"
+                if (job.isEmergencyOutage) unlocked += "outage_hero"
+
+                val baseNotif = "Pekerjaan ${job.customerName} ($gradeStr • $avgScore%). Dibayar ${formatRupiah(totalPay)}."
+                val extraNotif = if (dailyJustClaimed) listOf("Tantangan Harian selesai! Bonus +Rp 250.000!") else emptyList()
+
                 st.copy(
-                    balance = nextBalance,
-                    companyXp = st.companyXp + xpGain,
-                    technicianXp = st.technicianXp + xpGain,
+                    balance = finalBalance,
+                    companyXp = st.companyXp + xpGain + challengeXp,
+                    technicianXp = st.technicianXp + xpGain + challengeXp,
                     technicianStats = newStats,
-                    todayRevenue = st.todayRevenue + totalPay,
-                    monthlyRevenue = st.monthlyRevenue + totalPay,
+                    todayRevenue = st.todayRevenue + totalPay + challengeBonus,
+                    monthlyRevenue = st.monthlyRevenue + totalPay + challengeBonus,
                     todayJobsCompleted = st.todayJobsCompleted + 1,
                     reputation = (st.reputation + rDelta).coerceIn(0, 100),
                     fatigue = (st.fatigue + 10).coerceIn(0, 100),
@@ -1488,7 +1585,12 @@ class GameViewModel(
                     jobs = updatedJobs,
                     customers = updatedCustomers,
                     transactions = listOf(tx) + st.transactions,
-                    notifications = listOf("Pekerjaan ${job.customerName} ($gradeStr • $avgScore%). Dibayar ${formatRupiah(totalPay)}.") + st.notifications.take(14)
+                    notifications = (extraNotif + baseNotif + st.notifications).take(15),
+                    dailyChallengeProgress = newDailyProg,
+                    dailyChallengeClaimed = st.dailyChallengeClaimed || dailyJustClaimed,
+                    weeklyJobsCompleted = newWeeklyProg,
+                    loyalCustomersCount = newLoyalCount,
+                    unlockedAchievementIds = unlocked.toList()
                 )
             }
             _selectedReceipt.value = _gameState.value.transactions.firstOrNull()
@@ -1774,6 +1876,12 @@ class GameViewModel(
             }
 
             val keptJobs = st.jobs.filter { it.status != JobStatus.COMPLETED }.take(5) + newOrders
+            val nextDailyTarget = 2 + (nextDay % 3)
+            val dailyTitles = listOf(
+                "Selesaikan $nextDailyTarget Tiket Pelanggan Hari Ini",
+                "Capai $nextDailyTarget Layanan WiFi Stabil",
+                "Layani $nextDailyTarget Pelanggan Nayrex"
+            )
 
             st.copy(
                 day = nextDay,
@@ -1802,7 +1910,13 @@ class GameViewModel(
                 monthlyRevenue = if (nextDom == 1) dayRevenue else st.monthlyRevenue + dayRevenue,
                 monthlyExpenses = if (nextDom == 1) dayExpenses else st.monthlyExpenses + dayExpenses,
                 notifications = (newNotifs + "Hari ke-$nextDay dimulai! Cuaca: ${nextWeather.label}." + st.notifications).take(16),
-                phoneMessages = newMessages.take(16)
+                phoneMessages = newMessages.take(16),
+                dailyChallengeTitle = dailyTitles[nextDay % dailyTitles.size],
+                dailyChallengeProgress = 0,
+                dailyChallengeTarget = nextDailyTarget,
+                dailyChallengeClaimed = false,
+                weeklyJobsCompleted = if (nextDay % 7 == 1) 0 else st.weeklyJobsCompleted,
+                loyalCustomersCount = updatedCustomers.count { it.satisfaction >= 90 }
             )
         }
         autosaveNow(syncCloud = true)

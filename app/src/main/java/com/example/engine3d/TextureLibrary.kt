@@ -34,7 +34,12 @@ enum class TexId {
     HUMAN_FACE,
     MULTIMETER_LCD,
     WORKSHOP_POSTER,
-    CERTIFICATE_WALL
+    CERTIFICATE_WALL,
+    BATIK_PATTERN,
+    CASUAL_STRIPE,
+    TREE_FOLIAGE,
+    ROOF_TILES,
+    ODP_BOX_LABEL
 }
 
 class TextureLibrary {
@@ -68,6 +73,11 @@ class TextureLibrary {
         upload(TexId.HUMAN_FACE, createHumanFaceBitmap(res / 2))
         upload(TexId.WORKSHOP_POSTER, createWorkshopPosterBitmap(res))
         upload(TexId.CERTIFICATE_WALL, createCertificateBitmap(res))
+        upload(TexId.BATIK_PATTERN, createBatikBitmap(res / 2))
+        upload(TexId.CASUAL_STRIPE, createCasualStripeBitmap(res / 2))
+        upload(TexId.TREE_FOLIAGE, createFoliageBitmap(res / 2))
+        upload(TexId.ROOF_TILES, createRoofTilesBitmap(res / 2))
+        upload(TexId.ODP_BOX_LABEL, createOdpBoxBitmap(res / 2))
         initMultimeterLcdTexture()
     }
 
@@ -616,6 +626,88 @@ class TextureLibrary {
         c.drawText("SERTIFIKAT", s * 0.18f, s * 0.32f, p)
         p.color = Color.rgb(210, 48, 48)
         c.drawCircle(s * 0.76f, s * 0.74f, s * 0.10f, p)
+        return bmp
+    }
+
+    private fun createBatikBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(42, 30, 22))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val step = s / 4f
+        for (row in 0..4) {
+            for (col in 0..4) {
+                val cx = col * step + (if (row % 2 == 1) step * 0.5f else 0f)
+                val cy = row * step
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = (s / 54f).coerceAtLeast(2f)
+                p.color = Color.rgb(214, 164, 72)
+                c.drawCircle(cx, cy, step * 0.36f, p)
+                p.style = Paint.Style.FILL
+                p.color = Color.rgb(240, 212, 148)
+                c.drawCircle(cx, cy, step * 0.10f, p)
+            }
+        }
+        return bmp
+    }
+
+    private fun createCasualStripeBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(232, 236, 244))
+        val p = Paint()
+        for (y in 0 until s step (s / 8).coerceAtLeast(8)) {
+            p.color = if ((y / ((s / 8).coerceAtLeast(8))) % 2 == 0) Color.rgb(206, 218, 236) else Color.rgb(244, 246, 250)
+            c.drawRect(0f, y.toFloat(), s.toFloat(), (y + s / 16f), p)
+        }
+        return bmp
+    }
+
+    private fun createFoliageBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(44, 128, 64))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rnd = Random(314)
+        for (i in 0 until 90) {
+            val g = rnd.nextInt(118, 190)
+            p.color = Color.rgb((g * 0.35f).toInt(), g, (g * 0.42f).toInt())
+            c.drawCircle(rnd.nextInt(s).toFloat(), rnd.nextInt(s).toFloat(), rnd.nextFloat() * s * 0.08f + 4f, p)
+        }
+        return bmp
+    }
+
+    private fun createRoofTilesBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(168, 72, 48))
+        val p = Paint()
+        val rows = 8
+        val cols = 6
+        val rh = s / rows
+        val cw = s / cols
+        for (r in 0 until rows) {
+            for (col in 0 until cols) {
+                p.color = if ((r + col) % 2 == 0) Color.rgb(184, 82, 54) else Color.rgb(154, 64, 42)
+                c.drawRect(col * cw + 2f, r * rh + 2f, (col + 1) * cw - 2f, (r + 1) * rh - 2f, p)
+            }
+        }
+        return bmp
+    }
+
+    private fun createOdpBoxBitmap(s: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(228, 232, 238))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.rgb(14, 165, 233)
+        c.drawRect(s * 0.10f, s * 0.12f, s * 0.90f, s * 0.30f, p)
+        p.color = Color.rgb(234, 179, 8)
+        c.drawRect(s * 0.25f, s * 0.42f, s * 0.75f, s * 0.62f, p)
+        p.color = Color.rgb(24, 34, 52)
+        p.textSize = s * 0.11f
+        p.isFakeBoldText = true
+        c.drawText("ODP-NRX", s * 0.18f, s * 0.25f, p)
         return bmp
     }
 }

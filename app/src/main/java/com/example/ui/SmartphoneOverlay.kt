@@ -301,6 +301,49 @@ private fun RexmeHomeScreen(state: GameState, onSelectApp: (RexmeApp) -> Unit) {
             }
         }
 
+        // Daily Challenge Progress Card
+        val challengeRatio = (state.dailyChallengeProgress.toFloat() / state.dailyChallengeTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+        Surface(
+            color = Color(0xFF152238),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.dp,
+                    color = if (state.dailyChallengeClaimed) NayrexEmerald else NayrexAmber.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(10.dp)
+                )
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = state.dailyChallengeTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (state.dailyChallengeClaimed) "Selesai! +Rp 250rb" else "${state.dailyChallengeProgress}/${state.dailyChallengeTarget} • +Rp 250rb",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.dailyChallengeClaimed) NayrexEmerald else NayrexAmber,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { challengeRatio },
+                    color = if (state.dailyChallengeClaimed) NayrexEmerald else NayrexAmber,
+                    trackColor = Color(0xFF283752),
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                )
+            }
+        }
+
         // 12 App Launcher Grid
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
@@ -589,38 +632,119 @@ private fun RexmeStatisticsApp(state: GameState) {
     val prevMin = rank.minXp
     val nextMin = nextRank?.minXp ?: (prevMin + 500)
     val xpProgress = ((state.technicianXp - prevMin).toFloat() / (nextMin - prevMin).coerceAtLeast(1)).coerceIn(0.05f, 1f)
+    val weeklyFrac = (state.weeklyJobsCompleted.toFloat() / state.weeklyJobsTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            color = Color(0xFF18243A),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().border(1.dp, NayrexCyanBright.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("DERREX TECHNICIAN RANK", style = MaterialTheme.typography.labelSmall, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
-                Text(rank.title, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                LinearProgressIndicator(
-                    progress = { xpProgress },
-                    color = NayrexCyanBright,
-                    trackColor = Color(0xFF283752),
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                )
-                Text(
-                    if (nextRank != null) "${state.technicianXp} / ${nextRank.minXp} EXP menuju ${nextRank.title}" else "${state.technicianXp} EXP (MAX)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NayrexCyanBright
-                )
+    val achievementCatalog = remember {
+        listOf(
+            Triple("first_perfect", "Teknisi Perfeksionis", "Raih Grade S pertama kali"),
+            Triple("network_builder_5", "Pembangun Jaringan", "Selesaikan 5 proyek jaringan"),
+            Triple("network_builder_10", "Master Infrastruktur", "Selesaikan 10 proyek jaringan"),
+            Triple("loyal_vip_5", "Mitra Kepercayaan Warga", "Capai 5 pelanggan loyal VIP"),
+            Triple("outage_hero", "Pahlawan Tanggap Darurat", "Selesaikan darurat outage saat cuaca buruk")
+        )
+    }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Surface(
+                color = Color(0xFF18243A),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, NayrexCyanBright.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("DERREX TECHNICIAN RANK", style = MaterialTheme.typography.labelSmall, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+                    Text(rank.title, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    LinearProgressIndicator(
+                        progress = { xpProgress },
+                        color = NayrexCyanBright,
+                        trackColor = Color(0xFF283752),
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                    )
+                    Text(
+                        if (nextRank != null) "${state.technicianXp} / ${nextRank.minXp} EXP menuju ${nextRank.title}" else "${state.technicianXp} EXP (MAX)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NayrexCyanBright
+                    )
+                }
             }
         }
 
-        val st = state.technicianStats
-        Surface(color = Color(0xFF18243A), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Total Servis Selesai: ${st.totalServices}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                Text("Total Pemasangan Baru: ${st.totalInstalls}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                Text("Nilai Sempurna (Grade S): ${st.perfectCount}x", color = NayrexStarAmber, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                Text("Rata-Rata Rating Teknis: ${st.averageScore}%", color = NayrexEmerald, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                Text("Pelanggan Dilayani: ${st.customersServed}", color = NayrexCyanBright, style = MaterialTheme.typography.bodySmall)
+        item {
+            val st = state.technicianStats
+            Surface(color = Color(0xFF18243A), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Total Servis Selesai: ${st.totalServices}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Text("Total Pemasangan Baru: ${st.totalInstalls}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Text("Nilai Sempurna (Grade S): ${st.perfectCount}x", color = NayrexStarAmber, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Text("Rata-Rata Rating Teknis: ${st.averageScore}%", color = NayrexEmerald, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Text("Pelanggan Dilayani: ${st.customersServed}", color = NayrexCyanBright, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        item {
+            Surface(
+                color = Color(0xFF18243A),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, NayrexEmerald.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("TARGET MINGGUAN", style = MaterialTheme.typography.labelSmall, color = NayrexEmerald, fontWeight = FontWeight.Bold)
+                        Text("${state.weeklyJobsCompleted}/${state.weeklyJobsTarget} Proyek", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    LinearProgressIndicator(
+                        progress = { weeklyFrac },
+                        color = NayrexEmerald,
+                        trackColor = Color(0xFF283752),
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                    )
+                    Text("Pelanggan Loyal VIP: ${state.loyalCustomersCount} Pelanggan", color = NayrexStarAmber, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        item {
+            Text(
+                "PENCAPAIAN TEKNIS (${state.unlockedAchievementIds.size}/${achievementCatalog.size})",
+                style = MaterialTheme.typography.labelSmall,
+                color = NayrexCyanBright,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        items(achievementCatalog, key = { it.first }) { (achId, title, desc) ->
+            val unlocked = achId in state.unlockedAchievementIds
+            Surface(
+                color = if (unlocked) NayrexEmerald.copy(alpha = 0.16f) else Color(0xFF141E30),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (unlocked) NayrexEmerald else Color(0xFF273752),
+                        RoundedCornerShape(10.dp)
+                    )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (unlocked) Icons.Default.EmojiEvents else Icons.Default.Lock,
+                        contentDescription = title,
+                        tint = if (unlocked) NayrexStarAmber else NayrexTextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.labelLarge, color = if (unlocked) Color.White else NayrexTextMuted, fontWeight = FontWeight.Bold)
+                        Text(desc, style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
+                    }
+                    if (unlocked) {
+                        Text("TERBUKA", style = MaterialTheme.typography.labelSmall, color = NayrexEmerald, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
             }
         }
     }

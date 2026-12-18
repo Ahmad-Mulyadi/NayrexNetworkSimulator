@@ -1,9 +1,12 @@
 package com.example.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -12,68 +15,304 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.audio.SoundEffect
 import com.example.model.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun FieldStepBannerOverlay(
     session: FieldSession,
     job: JobOrder,
+    repairWork: RepairWorkState,
+    onSetLadderElevation: (Float) -> Unit,
+    onConnectFieldCable: (String) -> Unit,
+    onPlaySfx: (SoundEffect) -> Unit,
     onChooseSpot: (String) -> Unit
 ) {
     if (session.stepIndex != 1) return
 
+    var fieldPhase by remember(session.jobId) { mutableIntStateOf(0) }
+    var selectedCableId by remember(session.jobId) { mutableStateOf<String?>(null) }
+    var feedbackMsg by remember(session.jobId) { mutableStateOf<String?>(null) }
+    val socketBounds = remember { mutableStateMapOf<String, Rect>() }
+    val allSpansLinked = repairWork.fieldConnections.containsAll(setOf("odp_pole", "pole_clamp", "clamp_house"))
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
+            .safeDrawingPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.BottomCenter
     ) {
         StickyPaperCard(
             tapeAtTopCenter = true,
-            modifier = Modifier.widthIn(max = 560.dp)
+            modifier = Modifier.widthIn(min = 420.dp, max = 640.dp)
         ) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "SURVEI TITIK ROUTER — ${job.customerName.uppercase()}",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = NayrexTextPrimary,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    "Pilih titik pemasangan terbaik agar jangkauan sinyal pelanggan optimal sebelum merakit router 3D:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NayrexTextSecondary
-                )
-                val spots = listOf(
-                    "Ruang Tamu Tengah" to "Sinyal merata ke semua kamar (Optimal)",
-                    "Teras Depan" to "Kabel lebih pendek, jangkauan halaman kuat",
-                    "Ruang Kerja / Kasir" to "Koneksi LAN stabil dekat meja komputer"
-                )
-                spots.forEach { (spot, desc) ->
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (fieldPhase == 0) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NayrexNavySurface)
-                            .border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
-                            .clickable { onChooseSpot(spot) }
-                            .padding(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Router, contentDescription = null, tint = NayrexCyanBright)
-                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(spot, fontWeight = FontWeight.Bold, color = NayrexTextPrimary)
-                            Text(desc, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
+                            Text(
+                                "TIANG ODP & KABEL DROPCORE 3D — ${job.customerName.uppercase()}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NayrexCyanBright,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                "Naiki tangga pengaman & seret 3 kabel fiber ke soket tiang hingga melengkung ke rumah (${repairWork.fieldConnections.size}/3):",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NayrexTextSecondary
+                            )
                         }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = NayrexCyanBright)
+                        Surface(
+                            color = if (allSpansLinked) NayrexEmerald.copy(alpha = 0.22f) else NayrexNavyElevated,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.border(1.dp, if (allSpansLinked) NayrexEmerald else NayrexPanelBorder, RoundedCornerShape(8.dp))
+                        ) {
+                            Text(
+                                "${repairWork.fieldConnections.size}/3 Terhubung",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (allSpansLinked) NayrexEmerald else NayrexCyanBright,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Stairs, contentDescription = "Tangga", tint = NayrexAmber, modifier = Modifier.size(18.dp))
+                        Text("Tangga Tiang:", style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = repairWork.ladderElevation,
+                            onValueChange = onSetLadderElevation,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${(repairWork.ladderElevation * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NayrexCyanBright,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    val cableSpans = listOf(
+                        Triple("odp_pole", "1. ODP -> Tiang", "Soket ODP Atas"),
+                        Triple("pole_clamp", "2. Span Tiang -> Klem", "Klem Atap Rumah"),
+                        Triple("clamp_house", "3. Drop -> Kotak Dinding", "Terminal Rumah")
+                    )
+
+                    // Drop Socket Targets
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        cableSpans.forEach { (spanId, _, socketLabel) ->
+                            val linked = spanId in repairWork.fieldConnections
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .onGloballyPositioned { coords ->
+                                        socketBounds[spanId] = coords.boundsInWindow()
+                                    }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (linked) NayrexEmerald.copy(alpha = 0.24f) else NayrexNavySurface)
+                                    .border(
+                                        width = 1.5.dp,
+                                        color = if (linked) NayrexEmerald else NayrexCyanBright.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable(enabled = !linked && selectedCableId != null) {
+                                        if (selectedCableId == spanId) {
+                                            onConnectFieldCable(spanId)
+                                            selectedCableId = null
+                                            feedbackMsg = "Kabel $socketLabel terpasang rapi!"
+                                        } else {
+                                            onPlaySfx(SoundEffect.MINIGAME_ERROR)
+                                            feedbackMsg = "Soket salah! Pilih kabel yang sesuai dengan $socketLabel."
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (linked) "✓ $socketLabel" else socketLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (linked) NayrexEmerald else NayrexTextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // Draggable Dropcore Cables
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        cableSpans.forEach { (spanId, dragLabel, socketLabel) ->
+                            val linked = spanId in repairWork.fieldConnections
+                            val isSel = selectedCableId == spanId
+                            var dragOffset by remember(spanId, linked) { mutableStateOf(Offset.Zero) }
+                            var chipRect by remember { mutableStateOf(Rect.Zero) }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .zIndex(if (dragOffset != Offset.Zero) 10f else 1f)
+                                    .offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) }
+                                    .onGloballyPositioned { chipRect = it.boundsInWindow() }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        when {
+                                            linked -> NayrexEmerald.copy(alpha = 0.16f)
+                                            isSel -> NayrexCyanBright.copy(alpha = 0.25f)
+                                            else -> NayrexNavyElevated
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isSel) 2.dp else 1.dp,
+                                        color = if (linked) NayrexEmerald else NayrexCyanBright,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable(enabled = !linked) {
+                                        onPlaySfx(SoundEffect.COMPONENT_PICK)
+                                        selectedCableId = if (selectedCableId == spanId) null else spanId
+                                    }
+                                    .pointerInput(spanId, linked) {
+                                        if (!linked) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    onPlaySfx(SoundEffect.COMPONENT_PICK)
+                                                    selectedCableId = spanId
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragOffset += dragAmount
+                                                },
+                                                onDragEnd = {
+                                                    val dropCenter = chipRect.center
+                                                    val matchedTarget = socketBounds.entries.firstOrNull { (_, rect) ->
+                                                        rect.inflate(24f).contains(dropCenter)
+                                                    }?.key
+                                                    dragOffset = Offset.Zero
+                                                    when {
+                                                        matchedTarget == spanId -> {
+                                                            onConnectFieldCable(spanId)
+                                                            selectedCableId = null
+                                                            feedbackMsg = "Kabel $socketLabel berhasil ditarik!"
+                                                        }
+                                                        matchedTarget != null -> {
+                                                            onPlaySfx(SoundEffect.MINIGAME_ERROR)
+                                                            feedbackMsg = "Soket tujuan salah! Seret ke '$socketLabel'."
+                                                        }
+                                                    }
+                                                },
+                                                onDragCancel = { dragOffset = Offset.Zero }
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(
+                                        if (linked) Icons.Default.CheckCircle else Icons.Default.Cable,
+                                        contentDescription = dragLabel,
+                                        tint = if (linked) NayrexEmerald else NayrexCyanBright,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        if (linked) "Terpasang" else dragLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (linked) NayrexEmerald else Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = feedbackMsg ?: "Seret kabel ke soket tujuan atau tap kabel lalu tap soket.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (feedbackMsg?.contains("salah") == true) NayrexCrimson else NayrexAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { fieldPhase = 1 },
+                            enabled = allSpansLinked || session.isLearnMode,
+                            colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("field_next_survey_button")
+                        ) {
+                            Text("Lanjut Survei Rumah >", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                } else {
+                    Text(
+                        "SURVEI TITIK ROUTER — ${job.customerName.uppercase()}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NayrexTextPrimary,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        "Kabel dropcore terpasang! Pilih titik pemasangan router terbaik sebelum merakit 3D:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NayrexTextSecondary
+                    )
+                    val spots = listOf(
+                        "Ruang Tamu Tengah" to "Sinyal merata ke semua kamar (Optimal)",
+                        "Teras Depan" to "Kabel lebih pendek, jangkauan halaman kuat",
+                        "Ruang Kerja / Kasir" to "Koneksi LAN stabil dekat meja komputer"
+                    )
+                    spots.forEach { (spot, desc) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(NayrexNavySurface)
+                                .border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
+                                .clickable { onChooseSpot(spot) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Router, contentDescription = null, tint = NayrexCyanBright)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(spot, fontWeight = FontWeight.Bold, color = NayrexTextPrimary)
+                                Text(desc, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = NayrexCyanBright)
+                        }
                     }
                 }
             }
@@ -104,8 +343,10 @@ fun RepairMinigameOverlay(
     onSetMultimeterMode: (MultimeterMode) -> Unit = {},
     onMeasureComponent: (String) -> String = { "0.00 V" },
     onSelectComponent: (String) -> Unit = {},
-    onRemoveComponent: () -> Unit = {},
-    onInstallComponent: (String, Long, Boolean) -> Boolean = { _, _, _ -> true }
+    onRemoveComponent: () -> Boolean = { true },
+    onInstallComponent: (String, Long, Boolean) -> Boolean = { _, _, _ -> true },
+    onRotateOrbit: (Float, Float) -> Unit = { _, _ -> },
+    onResetOrbit: () -> Unit = {}
 ) {
     val currentType = job.minigameSequence.getOrNull(session.minigameIndex) ?: MinigameType.INTERNET_TESTING
     var showPreTutorial by remember(currentType, session.minigameIndex) { mutableStateOf(true) }
@@ -467,6 +708,8 @@ fun RepairMinigameOverlay(
                                 onSelectScrew = onSelectScrew,
                                 onTurnScrew = onTurnScrew,
                                 onToggleLid = onToggleLid,
+                                onRotateOrbit = onRotateOrbit,
+                                onResetOrbit = onResetOrbit,
                                 onUpdate3d = onUpdate3dVisuals,
                                 onDone = onCompleteMinigame
                             )
@@ -499,6 +742,7 @@ fun RepairMinigameOverlay(
                                 onSelectComponent = onSelectComponent,
                                 onRemoveComponent = onRemoveComponent,
                                 onInstallComponent = onInstallComponent,
+                                onPlaySfx = onPlaySfx,
                                 onUpdate3d = onUpdate3dVisuals,
                                 onDone = onCompleteMinigame
                             )
@@ -727,31 +971,59 @@ private fun RouterTroubleshootingGame(
     onSelectScrew: (Int) -> Unit,
     onTurnScrew: (Float) -> Unit,
     onToggleLid: (Boolean) -> Unit,
+    onRotateOrbit: (Float, Float) -> Unit,
+    onResetOrbit: () -> Unit,
     onUpdate3d: (Float, Boolean, Boolean) -> Unit,
     onDone: (Int) -> Unit
 ) {
     val bolts = repairWork.screws.ifEmpty { defaultRouterScrews() }
     val removedCount = bolts.count { it.removed }
+    val remainingCount = (bolts.size - removedCount).coerceAtLeast(0)
     val allRemoved = removedCount >= bolts.size
     val lidOpened = repairWork.lidRemoved
     var inspected by remember { mutableStateOf(false) }
+    var dialAngleDeg by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(allRemoved, lidOpened, inspected) {
         onUpdate3d(if (inspected) 0.85f else 0.45f, lidOpened, !inspected)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(
-            text = when {
-                !allRemoved -> "Pilih tiap baut casing (Phillips + / Flat -) & putar obeng ($removedCount/${bolts.size} di baki):"
-                !lidOpened -> "Semua baut aman di baki! Buka tutup casing atas untuk melihat PCB 3D."
-                !inspected -> "Casing 3D terlepas di samping router! Verifikasi kondisi papan PCB."
-                else -> "Pembongkaran & pemeriksaan PCB selesai."
-            },
-            color = if (!inspected) NayrexAmber else NayrexEmerald,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = when {
+                    !allRemoved -> "Lepas baut casing: Dilepas $removedCount/${bolts.size} | Tersisa $remainingCount"
+                    !lidOpened -> "Semua baut di baki! Lepas tutup casing atas untuk lihat PCB."
+                    !inspected -> "Casing terbuka! Inspeksi komponen PCB & lanjut."
+                    else -> "Pembongkaran selesai."
+                },
+                color = if (!inspected) NayrexAmber else NayrexEmerald,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(
+                    onClick = { onRotateOrbit(-22f, 0f) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("< Putar", style = MaterialTheme.typography.labelSmall, color = NayrexCyanBright) }
+                OutlinedButton(
+                    onClick = onResetOrbit,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Reset", style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary) }
+                OutlinedButton(
+                    onClick = { onRotateOrbit(22f, 0f) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Putar >", style = MaterialTheme.typography.labelSmall, color = NayrexCyanBright) }
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             bolts.forEachIndexed { idx, bolt ->
@@ -768,10 +1040,10 @@ private fun RouterTroubleshootingGame(
                         }
                     ),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = if (bolt.removed) "Baut ${idx + 1} ✓" else "B${idx + 1} $headMark",
+                        text = if (bolt.removed) "B${idx + 1} ✓" else "B${idx + 1} $headMark",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (bolt.removed) NayrexEmerald else NayrexTextPrimary
                     )
@@ -779,30 +1051,125 @@ private fun RouterTroubleshootingGame(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = { onTurnScrew(0.55f) },
-                enabled = !allRemoved,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexNavyElevated, contentColor = Color.White),
-                modifier = Modifier.weight(1f)
-            ) { Text("Putar Obeng", style = MaterialTheme.typography.labelSmall) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            // Interactive Circular Rotary Screwdriver Gesture Dial
+            val activeBolt = bolts.getOrNull(repairWork.selectedScrewIndex)
+            val activeProg = activeBolt?.turnProgress ?: 0f
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1.35f)
+                    .heightIn(min = 66.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NayrexNavySurface)
+                    .border(1.dp, if (!allRemoved) NayrexCyanBright else NayrexPanelBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .pointerInput(allRemoved, repairWork.selectedScrewIndex) {
+                            if (!allRemoved) {
+                                var prevAngleRad: Float? = null
+                                detectDragGestures(
+                                    onDragStart = { start ->
+                                        val cx = size.width / 2f
+                                        val cy = size.height / 2f
+                                        prevAngleRad = atan2(start.y - cy, start.x - cx)
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        val cx = size.width / 2f
+                                        val cy = size.height / 2f
+                                        val curAngle = atan2(change.position.y - cy, change.position.x - cx)
+                                        val last = prevAngleRad
+                                        if (last != null) {
+                                            var diff = curAngle - last
+                                            while (diff > PI) diff -= (2f * PI).toFloat()
+                                            while (diff < -PI) diff += (2f * PI).toFloat()
+                                            val absDeg = kotlin.math.abs(Math.toDegrees(diff.toDouble())).toFloat()
+                                            if (absDeg > 1.5f) {
+                                                dialAngleDeg += Math.toDegrees(diff.toDouble()).toFloat()
+                                                onTurnScrew(absDeg / 260f)
+                                            }
+                                        }
+                                        prevAngleRad = curAngle
+                                    },
+                                    onDragEnd = { prevAngleRad = null },
+                                    onDragCancel = { prevAngleRad = null }
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val r = size.minDimension * 0.42f
+                        drawCircle(color = Color(0xFF23324D), radius = r, center = center, style = Stroke(width = 6f))
+                        drawArc(
+                            color = NayrexCyanBright,
+                            startAngle = -90f,
+                            sweepAngle = (activeProg * 360f).coerceIn(0f, 360f),
+                            useCenter = false,
+                            style = Stroke(width = 6f, cap = StrokeCap.Round)
+                        )
+                        val rad = Math.toRadians((dialAngleDeg - 90f).toDouble())
+                        val knob = Offset(
+                            center.x + (cos(rad) * r * 0.7f).toFloat(),
+                            center.y + (sin(rad) * r * 0.7f).toFloat()
+                        )
+                        drawLine(color = Color(0xFFF59E0B), start = center, end = knob, strokeWidth = 4f, cap = StrokeCap.Round)
+                        drawCircle(color = Color(0xFF38BDF8), radius = 6f, center = knob)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (allRemoved) "Semua Baut Lepas" else "Putar Obeng Melingkar",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NayrexCyanBright,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (allRemoved) "Buka tutup atas" else "Geser melingkar atau tap ->",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NayrexTextMuted
+                    )
+                }
+                Button(
+                    onClick = { onTurnScrew(0.55f) },
+                    enabled = !allRemoved,
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexNavyElevated, contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Putar", style = MaterialTheme.typography.labelSmall) }
+            }
 
-            Button(
-                onClick = { onToggleLid(true) },
-                enabled = allRemoved && !lidOpened,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
-                modifier = Modifier.weight(1f)
-            ) { Text("Lepas Tutup Atas", style = MaterialTheme.typography.labelSmall) }
+            Column(
+                modifier = Modifier.weight(0.95f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Button(
+                    onClick = { onToggleLid(true) },
+                    enabled = allRemoved && !lidOpened,
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Lepas Tutup Atas", style = MaterialTheme.typography.labelSmall) }
 
-            Button(
-                onClick = {
-                    inspected = true
-                    onDone(98)
-                },
-                enabled = lidOpened && !inspected,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
-                modifier = Modifier.weight(1f)
-            ) { Text("Inspeksi PCB & Lanjut", style = MaterialTheme.typography.labelSmall) }
+                Button(
+                    onClick = {
+                        inspected = true
+                        onDone(98)
+                    },
+                    enabled = lidOpened && !inspected,
+                    colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Inspeksi PCB >", style = MaterialTheme.typography.labelSmall) }
+            }
         }
     }
 }
@@ -1212,57 +1579,153 @@ private fun ComponentReplaceGame(
     repairWork: RepairWorkState,
     isLearnMode: Boolean,
     onSelectComponent: (String) -> Unit,
-    onRemoveComponent: () -> Unit,
+    onRemoveComponent: () -> Boolean,
     onInstallComponent: (String, Long, Boolean) -> Boolean,
+    onPlaySfx: (SoundEffect) -> Unit,
     onUpdate3d: (Float, Boolean, Boolean) -> Unit,
     onDone: (Int) -> Unit
 ) {
     val comps = repairWork.components.ifEmpty { defaultPcbComponents("cmp_cap") }
     val targetComp = comps.firstOrNull { it.state == PcbComponentState.DAMAGED || it.state == PcbComponentState.REMOVED }
         ?: comps.first()
-    val spareCost = 45_000L
+    val spareCost = targetComp.kind.spareCost
     val isRemoved = targetComp.state == PcbComponentState.REMOVED
     val isReplaced = targetComp.state == PcbComponentState.REPLACED
+    var feedbackMsg by remember { mutableStateOf<String?>(null) }
+    var mistakes by remember { mutableIntStateOf(0) }
+    var dragOffset by remember(isRemoved, isReplaced) { mutableStateOf(Offset.Zero) }
+    var partChipRect by remember { mutableStateOf(Rect.Zero) }
+    var slotTargetRect by remember { mutableStateOf(Rect.Zero) }
 
     LaunchedEffect(targetComp.id) {
-        onSelectComponent(targetComp.id)
         onUpdate3d(0.58f, true, !isReplaced)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = when {
+            text = feedbackMsg ?: when {
                 isReplaced -> "${targetComp.label} baru terpasang presisi! Siap lanjut solder."
-                isRemoved -> "Komponen rusak masuk ke baki limbah! Pasang ${targetComp.label} baru (${if (isLearnMode) "Gratis Latihan" else formatRupiah(spareCost)})."
-                else -> "Pilih & lepas ${targetComp.label} yang rusak dari papan PCB 3D:"
+                isRemoved -> "Seret komponen baru ke [SLOT PCB ${targetComp.code}] di kanan (${if (isLearnMode) "Gratis" else formatRupiah(spareCost)}):"
+                else -> "Pilih komponen rusak (${targetComp.code}) di PCB lalu lepas:"
             },
-            color = if (isReplaced) NayrexEmerald else NayrexTextPrimary,
+            color = when {
+                feedbackMsg?.contains("salah", ignoreCase = true) == true || feedbackMsg?.contains("sehat", ignoreCase = true) == true -> NayrexCrimson
+                isReplaced -> NayrexEmerald
+                else -> NayrexTextPrimary
+            },
+            style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = { onRemoveComponent() },
-                enabled = !isRemoved && !isReplaced,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexCrimson, contentColor = Color.White),
-                modifier = Modifier.weight(1f)
-            ) { Text("1. Lepas ${targetComp.label.substringBefore(" ")} Rusak", style = MaterialTheme.typography.labelSmall) }
 
+        if (!isRemoved && !isReplaced) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                comps.take(4).forEach { cmp ->
+                    val isSel = repairWork.selectedComponentId == cmp.id
+                    OutlinedButton(
+                        onClick = {
+                            onSelectComponent(cmp.id)
+                            feedbackMsg = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isSel) NayrexCyanBright.copy(alpha = 0.24f) else NayrexNavySurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text(cmp.code, style = MaterialTheme.typography.labelSmall, color = if (isSel) NayrexCyanBright else NayrexTextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             Button(
                 onClick = {
-                    val ok = onInstallComponent(targetComp.id, spareCost, isLearnMode)
-                    if (ok) {
-                        onUpdate3d(0.86f, true, false)
-                        onDone(97)
+                    if (onRemoveComponent()) {
+                        feedbackMsg = "Komponen rusak masuk ke baki! Sekarang seret pengganti ke slot PCB."
+                    } else {
+                        mistakes++
+                        feedbackMsg = "Komponen ini masih sehat! Pilih komponen yang SHORT/rusak (${targetComp.code})."
                     }
                 },
-                enabled = isRemoved && !isReplaced,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White),
-                modifier = Modifier.weight(1f)
+                colors = ButtonDefaults.buttonColors(containerColor = NayrexCrimson, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text(
-                    if (isLearnMode) "2. Pasang Part Baru (Gratis)" else "2. Pasang Part Baru (${formatRupiah(spareCost)})",
-                    style = MaterialTheme.typography.labelSmall
-                )
+                Text("1. Lepas Komponen Terpilih (${repairWork.selectedComponentId?.let { id -> comps.firstOrNull { it.id == id }?.code } ?: "-"})", style = MaterialTheme.typography.labelSmall)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                // Draggable Replacement Component Card
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 54.dp)
+                        .zIndex(if (dragOffset != Offset.Zero) 10f else 1f)
+                        .offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) }
+                        .onGloballyPositioned { partChipRect = it.boundsInWindow() }
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(NayrexBlue)
+                        .border(1.5.dp, NayrexCyanBright, RoundedCornerShape(10.dp))
+                        .pointerInput(isRemoved, isReplaced) {
+                            if (isRemoved && !isReplaced) {
+                                detectDragGestures(
+                                    onDragStart = { onPlaySfx(SoundEffect.COMPONENT_PICK) },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount
+                                    },
+                                    onDragEnd = {
+                                        val hitSlot = slotTargetRect.inflate(26f).contains(partChipRect.center)
+                                        dragOffset = Offset.Zero
+                                        if (hitSlot) {
+                                            val ok = onInstallComponent(targetComp.id, spareCost, isLearnMode)
+                                            if (ok) {
+                                                onUpdate3d(0.86f, true, false)
+                                                onDone((98 - mistakes * 8).coerceAtLeast(65))
+                                            }
+                                        } else {
+                                            onPlaySfx(SoundEffect.MINIGAME_ERROR)
+                                            feedbackMsg = "Drop meleset! Seret tepat ke kotak [SLOT PCB ${targetComp.code}]."
+                                        }
+                                    },
+                                    onDragCancel = { dragOffset = Offset.Zero }
+                                )
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "⠿ Geser ${targetComp.kind.label.substringBefore(" ")} Baru",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                // Highlighted PCB Drop Target Slot
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 54.dp)
+                        .onGloballyPositioned { slotTargetRect = it.boundsInWindow() }
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isReplaced) NayrexEmerald.copy(alpha = 0.25f) else NayrexEmerald.copy(alpha = 0.14f))
+                        .border(2.dp, NayrexEmerald, RoundedCornerShape(10.dp))
+                        .clickable(enabled = isRemoved && !isReplaced) {
+                            val ok = onInstallComponent(targetComp.id, spareCost, isLearnMode)
+                            if (ok) {
+                                onUpdate3d(0.86f, true, false)
+                                onDone((98 - mistakes * 8).coerceAtLeast(65))
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (isReplaced) "✓ Terpasang!" else "[ SLOT PCB ${targetComp.code} ]",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NayrexEmerald,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
         }
     }

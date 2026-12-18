@@ -58,6 +58,19 @@ object MeshLibrary {
     val meshPalmAnatomical: MeshBuffer by lazy { buildAnatomicalPalm() }
     val meshFingerPhalanx: MeshBuffer by lazy { buildFingerPhalanx(segments = 12) }
 
+    // HD Low Poly Furniture, Environment, Fiber & Character Accessory Meshes
+    val meshChairSculpted: MeshBuffer by lazy { buildSculptedChair() }
+    val meshSofaPlush: MeshBuffer by lazy { buildSculptedSofa() }
+    val meshTreeCanopy: MeshBuffer by lazy { buildTreeCanopy(segments = 14) }
+    val meshCarSedan: MeshBuffer by lazy { buildSedanBody() }
+    val meshSmaAntenna: MeshBuffer by lazy { buildSmaAntenna() }
+    val meshHeatsinkFinned: MeshBuffer by lazy { buildHeatsinkFinned(fins = 5) }
+    val meshLadderFrame: MeshBuffer by lazy { buildLadderFrame(rungs = 6) }
+    val meshCatenaryCable: MeshBuffer by lazy { buildCatenaryCable(segments = 12, sag = 0.24f) }
+    val meshLeafCluster: MeshBuffer by lazy { buildLeafCluster() }
+    val meshHairHijab: MeshBuffer by lazy { buildHairHijab() }
+    val meshCapVisor: MeshBuffer by lazy { buildCapVisor() }
+
     private fun buildUnitPlane(): MeshBuffer {
         val v = floatArrayOf(
             -0.5f, 0f, -0.5f, 0f, 1f, 0f, 0f, 0f,
@@ -926,6 +939,206 @@ object MeshLibrary {
                 emit(p00); emit(p11); emit(p01)
             }
         }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun appendBox(
+        data: ArrayList<Float>,
+        cx: Float, cy: Float, cz: Float,
+        sx: Float, sy: Float, sz: Float
+    ) {
+        val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+        fun q(
+            x1: Float, y1: Float, z1: Float,
+            x2: Float, y2: Float, z2: Float,
+            x3: Float, y3: Float, z3: Float,
+            x4: Float, y4: Float, z4: Float,
+            nx: Float, ny: Float, nz: Float
+        ) {
+            fun add(x: Float, y: Float, z: Float, u: Float, v: Float) {
+                data.add(cx + x); data.add(cy + y); data.add(cz + z)
+                data.add(nx); data.add(ny); data.add(nz)
+                data.add(u); data.add(v)
+            }
+            add(x1, y1, z1, 0f, 1f); add(x2, y2, z2, 1f, 1f); add(x3, y3, z3, 1f, 0f)
+            add(x1, y1, z1, 0f, 1f); add(x3, y3, z3, 1f, 0f); add(x4, y4, z4, 0f, 0f)
+        }
+        q(-hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz, 0f, 0f, 1f)
+        q(hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz, 0f, 0f, -1f)
+        q(-hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz, -1f, 0f, 0f)
+        q(hx, -hy, hz, hx, -hy, -hz, hx, hy, -hz, hx, hy, hz, 1f, 0f, 0f)
+        q(-hx, hy, hz, hx, hy, hz, hx, hy, -hz, -hx, hy, -hz, 0f, 1f, 0f)
+        q(-hx, -hy, -hz, hx, -hy, -hz, hx, -hy, hz, -hx, -hy, hz, 0f, -1f, 0f)
+    }
+
+    private fun buildSculptedChair(): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Cushioned seat + contoured angled backrest + 4 splayed legs
+        appendBox(data, 0f, 0.02f, 0.02f, 0.88f, 0.14f, 0.84f)
+        appendBox(data, 0f, 0.44f, -0.36f, 0.84f, 0.72f, 0.14f)
+        appendBox(data, -0.36f, -0.26f, -0.32f, 0.11f, 0.48f, 0.11f)
+        appendBox(data, 0.36f, -0.26f, -0.32f, 0.11f, 0.48f, 0.11f)
+        appendBox(data, -0.36f, -0.26f, 0.34f, 0.11f, 0.48f, 0.11f)
+        appendBox(data, 0.36f, -0.26f, 0.34f, 0.11f, 0.48f, 0.11f)
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildSculptedSofa(): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Base frame + plush cushions + 2 bolsters + armrests
+        appendBox(data, 0f, -0.18f, 0.02f, 1.0f, 0.24f, 0.84f)
+        appendBox(data, -0.22f, -0.02f, 0.08f, 0.38f, 0.14f, 0.72f)
+        appendBox(data, 0.22f, -0.02f, 0.08f, 0.38f, 0.14f, 0.72f)
+        appendBox(data, 0f, 0.26f, -0.30f, 0.92f, 0.48f, 0.22f)
+        appendBox(data, -0.44f, 0.06f, 0.02f, 0.14f, 0.42f, 0.84f)
+        appendBox(data, 0.44f, 0.06f, 0.02f, 0.14f, 0.42f, 0.84f)
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildTreeCanopy(segments: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        val latSegs = 8
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val t = vFrac * PI.toFloat()
+            val p = (uFrac * 2.0 * PI).toFloat()
+            val ripple = 1.0f + 0.16f * sin(p * 5f + vFrac * 4f) + 0.10f * cos(vFrac * 8f)
+            val r = 0.50f * sin(t) * ripple
+            val x = cos(p) * r
+            val z = sin(p) * r
+            val y = cos(t) * 0.48f
+            val len = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-4f)
+            return floatArrayOf(x, y, z, x / len, y / len, z / len, uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (la in 0 until latSegs) {
+            val v0 = la.toFloat() / latSegs; val v1 = (la + 1).toFloat() / latSegs
+            for (lo in 0 until segments) {
+                val u0 = lo.toFloat() / segments; val u1 = (lo + 1).toFloat() / segments
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildSedanBody(): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Lower chassis, sloped front hood, upper cabin, bumpers
+        appendBox(data, 0f, -0.10f, 0f, 1.0f, 0.34f, 0.86f)
+        appendBox(data, -0.05f, 0.20f, 0f, 0.54f, 0.28f, 0.76f)
+        appendBox(data, 0.42f, -0.14f, 0f, 0.14f, 0.18f, 0.88f)
+        appendBox(data, -0.44f, -0.14f, 0f, 0.14f, 0.18f, 0.88f)
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildSmaAntenna(): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Knurled SMA base + hinge joint + tapered flat dipole paddle
+        appendBox(data, 0f, -0.42f, 0f, 0.36f, 0.16f, 0.36f)
+        appendBox(data, 0f, -0.28f, 0f, 0.24f, 0.14f, 0.24f)
+        appendBox(data, 0f, 0.14f, 0f, 0.26f, 0.72f, 0.12f)
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildHeatsinkFinned(fins: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        appendBox(data, 0f, -0.34f, 0f, 1.0f, 0.26f, 1.0f)
+        val step = 0.84f / (fins - 1).coerceAtLeast(1)
+        for (i in 0 until fins) {
+            val x = -0.42f + i * step
+            appendBox(data, x, 0.12f, 0f, 0.10f, 0.72f, 0.96f)
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildLadderFrame(rungs: Int): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Left & right side rails + horizontal rungs
+        appendBox(data, -0.42f, 0f, 0f, 0.10f, 1.0f, 0.12f)
+        appendBox(data, 0.42f, 0f, 0f, 0.10f, 1.0f, 0.12f)
+        for (i in 0 until rungs) {
+            val y = -0.38f + i * (0.76f / (rungs - 1).coerceAtLeast(1))
+            appendBox(data, 0f, y, 0f, 0.78f, 0.055f, 0.08f)
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    /**
+     * Smooth 3D catenary spline cable from x=-0.5 to x=+0.5 with natural gravity sag.
+     */
+    private fun buildCatenaryCable(segments: Int, sag: Float): MeshBuffer {
+        val data = ArrayList<Float>()
+        val ringSegs = 8
+        val radius = 0.5f
+        fun ringPt(t: Float, a: Float): FloatArray {
+            val x = -0.5f + t
+            val sagY = -sag * sin(t * PI.toFloat())
+            val ny = cos(a)
+            val nz = sin(a)
+            return floatArrayOf(x, sagY + ny * radius, nz * radius, 0f, ny, nz, t, (a / (2.0 * PI)).toFloat())
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (s in 0 until segments) {
+            val t0 = s.toFloat() / segments
+            val t1 = (s + 1).toFloat() / segments
+            for (r in 0 until ringSegs) {
+                val a0 = (2.0 * PI * r / ringSegs).toFloat()
+                val a1 = (2.0 * PI * (r + 1) / ringSegs).toFloat()
+                val p00 = ringPt(t0, a0); val p10 = ringPt(t1, a0)
+                val p11 = ringPt(t1, a1); val p01 = ringPt(t0, a1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildLeafCluster(): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Overlapping stylized monstera/palm leaf blades fanning out
+        appendBox(data, 0f, 0.08f, 0f, 0.22f, 0.55f, 0.22f)
+        appendBox(data, -0.26f, 0.26f, 0.14f, 0.44f, 0.06f, 0.26f)
+        appendBox(data, 0.26f, 0.28f, -0.12f, 0.44f, 0.06f, 0.26f)
+        appendBox(data, 0.08f, 0.34f, 0.26f, 0.28f, 0.06f, 0.42f)
+        appendBox(data, -0.10f, 0.32f, -0.26f, 0.28f, 0.06f, 0.42f)
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildHairHijab(): MeshBuffer {
+        val data = ArrayList<Float>()
+        val latSegs = 8
+        val lonSegs = 14
+        fun sample(vFrac: Float, uFrac: Float): FloatArray {
+            val t = vFrac * PI.toFloat() * 0.85f
+            val p = (uFrac - 0.25f) * 2f * PI.toFloat()
+            val drape = if (vFrac > 0.62f) 1.15f else 1.0f
+            val r = 0.50f * sin(t) * drape
+            val x = cos(p) * r
+            val z = (sin(p) * r) - (if (sin(p) > 0.35f && vFrac in 0.28f..0.70f) 0.10f else 0f)
+            val y = 0.50f * cos(t)
+            return floatArrayOf(x, y, z, cos(p), cos(t), sin(p), uFrac, vFrac)
+        }
+        fun emit(v: FloatArray) { for (k in 0 until STRIDE_FLOATS) data.add(v[k]) }
+        for (la in 0 until latSegs) {
+            val v0 = la.toFloat() / latSegs; val v1 = (la + 1).toFloat() / latSegs
+            for (lo in 0 until lonSegs) {
+                val u0 = lo.toFloat() / lonSegs; val u1 = (lo + 1).toFloat() / lonSegs
+                val p00 = sample(v0, u0); val p10 = sample(v1, u0)
+                val p11 = sample(v1, u1); val p01 = sample(v0, u1)
+                emit(p00); emit(p10); emit(p11)
+                emit(p00); emit(p11); emit(p01)
+            }
+        }
+        return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
+    }
+
+    private fun buildCapVisor(): MeshBuffer {
+        val data = ArrayList<Float>()
+        // Cap dome + curved front peak visor
+        appendBox(data, 0f, 0.10f, -0.05f, 0.82f, 0.36f, 0.82f)
+        appendBox(data, 0f, -0.04f, 0.42f, 0.76f, 0.08f, 0.44f)
         return MeshBuffer(data.toFloatArray(), data.size / STRIDE_FLOATS)
     }
 

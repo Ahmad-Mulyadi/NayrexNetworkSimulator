@@ -102,6 +102,22 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
 
     private var lastSceneMode: GameSceneMode = GameSceneMode.MAIN_MENU
 
+    private class NpcVisualState(
+        var x: Float,
+        var z: Float,
+        var yaw: Float,
+        var walkPhase: Float,
+        var talkBlend: Float
+    )
+
+    private val npcVisualMap = mutableMapOf<String, NpcVisualState>()
+
+    private fun shortestAngleDelta(fromDeg: Float, toDeg: Float): Float {
+        var diff = ((toDeg - fromDeg) % 360f + 540f) % 360f - 180f
+        if (diff < -180f) diff += 360f
+        return diff
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -263,6 +279,30 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    private fun avoidOfficeObstacles(s: RenderSceneSnapshot, curX: Float, curZ: Float, nx: Float, nz: Float): Pair<Float, Float> {
+        var rx = nx
+        var rz = nz
+        for (f in s.furniture) {
+            if (f.type.category == FurnitureCategory.WALL_DECOR ||
+                f.type.category == FurnitureCategory.LIGHTING ||
+                f.type == FurnitureType.WORKSHOP_RUG
+            ) continue
+            val halfW = f.type.width * 0.5f + 0.34f
+            val halfD = f.type.depth * 0.5f + 0.34f
+            val dx = curX - f.gridX
+            val dz = curZ - f.gridZ
+            if (abs(dx) < halfW && abs(dz) < halfD) {
+                if (abs(dx / halfW) > abs(dz / halfD)) {
+                    rx += if (dx >= 0f) 0.45f else -0.45f
+                } else {
+                    rz += if (dz >= 0f) 0.45f else -0.45f
+                }
+            }
+        }
+        val len = sqrt(rx * rx + rz * rz).coerceAtLeast(1e-4f)
+        return (rx / len) to (rz / len)
+    }
+
     private fun updateAutoWalk(s: RenderSceneSnapshot, dt: Float) {
         val tx = walkTargetX
         val tz = walkTargetZ
@@ -275,15 +315,19 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         val dx = tx - playerX
         val dz = tz - playerZ
         val dist = sqrt(dx * dx + dz * dz)
-        val speed = if (s.sceneMode == GameSceneMode.FIELD_3D) {
+        val baseSpeed = if (s.sceneMode == GameSceneMode.FIELD_3D) {
             4.2f * s.vehicle.travelSpeedBoost * s.weather.movementMultiplier
         } else {
             3.3f
         }
+        // Smooth acceleration & deceleration near arrival
+        val easeFactor = (dist / 0.85f).coerceIn(0.45f, 1.0f)
+        val speed = baseSpeed * easeFactor
 
-        if (dist <= speed * dt + 0.08f) {
+        if (dist <= speed * dt + 0.12f) {
             playerX = tx
             playerZ = tz
+            playerYaw += shortestAngleDelta(playerYaw, walkTargetYaw) * 0.65f
             playerYaw = walkTargetYaw
             walkTargetX = null
             walkTargetZ = null
@@ -293,11 +337,17 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             pendingArrivalCallback = null
             cb?.invoke()
         } else {
-            val nx = dx / dist
-            val nz = dz / dist
+            val rawNx = dx / dist
+            val rawNz = dz / dist
+            val (nx, nz) = if (s.sceneMode == GameSceneMode.OFFICE_25D && dist > 0.65f) {
+                avoidOfficeObstacles(s, playerX, playerZ, rawNx, rawNz)
+            } else {
+                rawNx to rawNz
+            }
             playerX += nx * speed * dt
             playerZ += nz * speed * dt
-            playerYaw = Math.toDegrees(atan2(nx.toDouble(), nz.toDouble())).toFloat()
+            val targetHeading = Math.toDegrees(atan2(nx.toDouble(), nz.toDouble())).toFloat()
+            playerYaw += shortestAngleDelta(playerYaw, targetHeading) * (dt * 12f).coerceIn(0.15f, 1f)
             walkPhase += dt * speed * 3.8f
             isWalkingAuto = true
         }
@@ -370,11 +420,14 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 lx = playerX * 0.65f; ly = 0.85f; lz = -1.2f
             }
             GameSceneMode.REPAIR_3D -> {
-                val sway = sin(animTime * 0.45f) * 0.14f
+                val sway = sin(animTime * 0.45f) * 0.10f
                 val closeOffset = if (s.activeMinigame == MinigameType.CONNECTOR_CRIMP) -0.95f else 0f
-                targetX = sway
-                targetY = 4.15f + closeOffset * 0.4f
-                targetZ = 5.25f + closeOffset
+                val orbitYaw = Math.toRadians(s.repairWorkState.workbenchYaw.coerceIn(-75f, 75f).toDouble())
+                val orbitPitch = Math.toRadians((38f + s.repairWorkState.workbenchPitch.coerceIn(-22f, 22f)).toDouble())
+                val radius = 6.6f + closeOffset
+                targetX = (sin(orbitYaw) * cos(orbitPitch) * radius).toFloat() + sway
+                targetY = ((sin(orbitPitch) * radius).toFloat() + 0.35f).coerceIn(2.0f, 6.2f)
+                targetZ = (cos(orbitYaw) * cos(orbitPitch) * radius).toFloat()
                 lx = 0f; ly = 0.18f; lz = 0.08f
             }
         }
@@ -444,12 +497,13 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
     private fun renderMainMenuOffice(s: RenderSceneSnapshot) {
         val level = if (s.officeLevel.level < 3) OfficeLevel.LEVEL_3 else s.officeLevel
         Model3dDrawer.drawOfficeRoom3D(shader, level, s.wallAccentIndex, animTime = animTime, weather = s.weather)
+        Model3dDrawer.drawExteriorNeighborhood3D(shader, level.halfWidth, level.halfDepth, animTime, s.minuteOfDay, s.weather, s.graphicsQuality, camX, camZ)
         for (f in s.furniture) {
-            Model3dDrawer.drawFurniture3D(shader, f.type, f.gridX, f.gridZ, f.rotationDeg.toFloat(), animTime, false, s.pcTier)
+            Model3dDrawer.drawFurniture3D(shader, f.type, f.gridX, f.gridZ, f.rotationDeg.toFloat(), animTime, false, s.pcTier, graphicsQuality = s.graphicsQuality, camX = camX, camZ = camZ)
         }
-        drawCharacter(x = -1.7f, z = -1.0f, yaw = 180f, walk = 0f, pose = "typing", shirtR = 0.14f, shirtG = 0.36f, shirtB = 0.72f, isUniform = true)
+        drawCharacter(x = -1.7f, z = -1.0f, yaw = 180f, walk = 0f, pose = "typing", shirtR = 0.14f, shirtG = 0.36f, shirtB = 0.72f, isUniform = true, hasCap = true)
         drawCharacter(x = 2.1f, z = -0.9f, yaw = 180f, walk = 0f, pose = "repairing", shirtR = 0.18f, shirtG = 0.62f, shirtB = 0.44f, isUniform = true, variantSeed = 1)
-        drawCharacter(x = -1.4f, z = 0.9f, yaw = 270f, walk = 0f, pose = "idle", shirtR = 0.74f, shirtG = 0.48f, shirtB = 0.24f, variantSeed = 2)
+        drawCharacter(x = -1.4f, z = 0.9f, yaw = 270f, walk = 0f, pose = "idle", shirtR = 0.74f, shirtG = 0.48f, shirtB = 0.24f, variantSeed = 2, outfitStyle = NpcOutfitStyle.BATIK_ID, isSpeaking = true)
     }
 
     private fun renderOffice25D(s: RenderSceneSnapshot) {
@@ -462,19 +516,69 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             animTime = animTime,
             weather = s.weather
         )
+        Model3dDrawer.drawExteriorNeighborhood3D(
+            shader = shader,
+            hw = s.officeLevel.halfWidth,
+            hd = s.officeLevel.halfDepth,
+            animTime = animTime,
+            minuteOfDay = s.minuteOfDay,
+            weather = s.weather,
+            graphicsQuality = s.graphicsQuality,
+            camX = camX,
+            camZ = camZ
+        )
+
         for (f in s.furniture) {
             val isSel = s.selectedStationId == "furn:${f.type.name}"
-            Model3dDrawer.drawFurniture3D(shader, f.type, f.gridX, f.gridZ, f.rotationDeg.toFloat(), animTime, isSel, s.pcTier)
+            Model3dDrawer.drawFurniture3D(
+                shader = shader,
+                type = f.type,
+                x = f.gridX,
+                z = f.gridZ,
+                rot = f.rotationDeg.toFloat(),
+                animTime = animTime,
+                selected = isSel,
+                pcTier = s.pcTier,
+                graphicsQuality = s.graphicsQuality,
+                camX = camX,
+                camZ = camZ
+            )
         }
 
         val pose = if (isWalkingAuto) "idle" else s.activePose
-        drawCharacter(x = playerX, z = playerZ, yaw = playerYaw, walk = walkPhase, pose = pose, shirtR = 0.10f, shirtG = 0.38f, shirtB = 0.76f, isUniform = true)
+        val playerLod = Asset3dManager.computeLod(s.graphicsQuality, playerX, playerZ, camX, camZ)
+        drawCharacter(
+            x = playerX,
+            z = playerZ,
+            yaw = playerYaw,
+            walk = walkPhase,
+            pose = pose,
+            shirtR = 0.10f,
+            shirtG = 0.38f,
+            shirtB = 0.76f,
+            isUniform = true,
+            hasCap = true,
+            lod = playerLod
+        )
 
         s.employees.forEachIndexed { idx, emp ->
             val bob = sin(animTime * 2.2f + idx) * 0.04f
             if (emp.assignedJobId == null) {
                 val ePose = if (emp.role == EmployeeRole.SERVICE_TECH || emp.role == EmployeeRole.INSTALL_TECH) "repairing" else "typing"
-                drawCharacter(x = emp.deskX, z = emp.deskZ + bob, yaw = 180f, walk = 0f, pose = ePose, shirtR = 0.16f, shirtG = 0.64f, shirtB = 0.46f, isUniform = true, variantSeed = idx + 1)
+                val eLod = Asset3dManager.computeLod(s.graphicsQuality, emp.deskX, emp.deskZ, camX, camZ)
+                drawCharacter(
+                    x = emp.deskX,
+                    z = emp.deskZ + bob,
+                    yaw = 180f,
+                    walk = 0f,
+                    pose = ePose,
+                    shirtR = 0.16f,
+                    shirtG = 0.64f,
+                    shirtB = 0.46f,
+                    isUniform = true,
+                    variantSeed = idx + 1,
+                    lod = eLod
+                )
             }
         }
 
@@ -485,7 +589,29 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             Triple(0.68f, 0.60f, 0.26f),
             Triple(0.46f, 0.36f, 0.66f)
         )
+        val activeIds = s.npcAgents.map { it.id }.toSet()
+        npcVisualMap.keys.retainAll(activeIds)
+
         s.npcAgents.forEach { npc ->
+            val vis = npcVisualMap.getOrPut(npc.id) {
+                NpcVisualState(npc.x, npc.z, npc.yaw, npc.walkPhase, if (npc.isSpeaking) 1f else 0f)
+            }
+            val moveDx = npc.x - vis.x
+            val moveDz = npc.z - vis.z
+            val moveDist = sqrt(moveDx * moveDx + moveDz * moveDz)
+            val smoothDt = (1f / s.targetFps.coerceIn(30, 60)).coerceAtLeast(0.016f)
+            val lerpAlpha = (smoothDt * 4.5f).coerceIn(0.06f, 0.28f)
+            vis.x += moveDx * lerpAlpha
+            vis.z += moveDz * lerpAlpha
+            vis.yaw += shortestAngleDelta(vis.yaw, npc.yaw) * (lerpAlpha * 1.4f).coerceAtMost(1f)
+            if (moveDist > 0.035f) {
+                vis.walkPhase += smoothDt * 7.2f
+            } else {
+                vis.walkPhase = 0f
+            }
+            val targetTalk = if (npc.isSpeaking) 1f else 0f
+            vis.talkBlend += (targetTalk - vis.talkBlend) * lerpAlpha
+
             val col = shirtPalette[npc.shirtIndex.mod(shirtPalette.size)]
             val npcPose = when {
                 npc.state == NpcState.WAITING -> "typing"
@@ -493,18 +619,46 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 npc.state == NpcState.TRANSACTION -> "phone"
                 else -> "idle"
             }
+            val npcLod = Asset3dManager.computeLod(s.graphicsQuality, vis.x, vis.z, camX, camZ)
             drawCharacter(
-                x = npc.x,
-                z = npc.z,
-                yaw = npc.yaw,
-                walk = npc.walkPhase,
+                x = vis.x,
+                z = vis.z,
+                yaw = vis.yaw,
+                walk = vis.walkPhase,
                 pose = npcPose,
                 shirtR = col.first,
                 shirtG = col.second,
                 shirtB = col.third,
                 isFemale = npc.isFemale,
-                variantSeed = npc.shirtIndex + npc.hairIndex
+                variantSeed = npc.shirtIndex + npc.hairIndex,
+                outfitStyle = npc.outfitStyle,
+                ageGroup = npc.ageGroup,
+                heightFactor = npc.heightFactor,
+                isSpeaking = vis.talkBlend > 0.35f,
+                lod = npcLod
             )
+        }
+
+        // Exterior neighborhood pedestrians strolling past the glass window/door
+        if (s.graphicsQuality >= 1) {
+            val pedZ = -9.5f + ((animTime * 1.35f) % 19f)
+            val pedX = -s.officeLevel.halfWidth - 2.35f
+            if (!Asset3dManager.shouldCullExterior(s.graphicsQuality, pedX, pedZ, camX, camZ)) {
+                val pLod = Asset3dManager.computeLod(s.graphicsQuality, pedX, pedZ, camX, camZ)
+                drawCharacter(
+                    x = pedX,
+                    z = pedZ,
+                    yaw = 0f,
+                    walk = animTime * 4.5f,
+                    pose = "idle",
+                    shirtR = 0.82f,
+                    shirtG = 0.56f,
+                    shirtB = 0.28f,
+                    isFemale = true,
+                    outfitStyle = NpcOutfitStyle.HIJAB_CASUAL,
+                    lod = pLod
+                )
+            }
         }
 
         // Exterior rain streaks outside workshop door/window
@@ -586,38 +740,62 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         shirtB: Float,
         isFemale: Boolean = false,
         isUniform: Boolean = false,
-        variantSeed: Int = 0
+        variantSeed: Int = 0,
+        outfitStyle: NpcOutfitStyle = NpcOutfitStyle.CASUAL,
+        ageGroup: NpcAgeGroup = NpcAgeGroup.ADULT,
+        heightFactor: Float = 1.0f,
+        isSpeaking: Boolean = false,
+        hasCap: Boolean = false,
+        lod: LodTier = LodTier.HIGH,
+        elevationY: Float = 0f
     ) {
         val sitting = pose == "typing"
         val repairing = pose == "repairing"
         val onPhone = pose == "phone"
         val carrying = pose == "carrying"
+        val climbing = pose == "climbing"
 
         val stride = sin(walk)
         val legSwing = stride * 24f
         val breathe = sin(animTime * 2.4f + x) * 0.011f
+        val talkNod = if (isSpeaking) sin(animTime * 7.5f) * 8f else 0f
+        val talkGesture = if (isSpeaking) sin(animTime * 5.2f) * 18f else 0f
         val walkBob = abs(stride) * 0.025f
-        val heightScale = if (isFemale) 0.96f else if (variantSeed % 3 == 1) 1.03f else 1.0f
-        val yOff = (if (sitting) -0.22f else 0f) + walkBob + breathe
+        val baseHeight = if (isFemale) 0.95f else ageGroup.heightScale
+        val heightScale = (baseHeight * heightFactor).coerceIn(0.90f, 1.08f)
+        val yOff = elevationY + (if (sitting) -0.22f else 0f) + walkBob + breathe
 
-        shader.drawMesh(MeshLibrary.unitCylinder, x, 0.018f, z, 0.58f, 0.018f, 0.58f, 0f, 0.05f, 0.07f, 0.11f, 0.34f)
+        if (elevationY < 0.1f) {
+            shader.drawMesh(MeshLibrary.unitCylinder, x, 0.018f, z, 0.58f, 0.018f, 0.58f, 0f, 0.05f, 0.07f, 0.11f, 0.34f)
+        }
 
-        val legAngleL = if (sitting) -82f else legSwing
-        val legAngleR = if (sitting) -82f else -legSwing
+        val legAngleL = when {
+            sitting -> -82f
+            climbing -> -25f + stride * 34f
+            else -> legSwing
+        }
+        val legAngleR = when {
+            sitting -> -82f
+            climbing -> -25f - stride * 34f
+            else -> -legSwing
+        }
         val hipY = 0.62f * heightScale
         val pantsR = if (isUniform) 0.14f else 0.18f
         val pantsG = if (isUniform) 0.19f else 0.24f
         val pantsB = if (isUniform) 0.28f else 0.36f
+        val torsoMesh = Asset3dManager.getMesh("human_torso", lod)
+        val headMesh = Asset3dManager.getMesh("human_head", lod)
+        val limbMesh = Asset3dManager.getMesh("human_limb", lod)
+
         drawCharacterPart(MeshLibrary.unitRoundedBox, x, yOff, z, yaw, 0f, hipY + 0.02f, 0f, 0.35f, 0.20f, 0.24f, pantsR, pantsG, pantsB, tex = TexId.FABRIC_WEAVE)
 
-        // Sculpted Tapered Legs + Sculpted Sneakers
         val lToeZ = 0.05f + sin(Math.toRadians(legAngleL.toDouble())).toFloat() * 0.22f
         val rToeZ = 0.05f + sin(Math.toRadians(legAngleR.toDouble())).toFloat() * 0.22f
-        drawCharacterPart(MeshLibrary.meshLimbTapered, x, yOff, z, yaw, -0.095f, 0.34f * heightScale, 0f, 0.20f, 0.58f * heightScale, 0.20f, pantsR, pantsG, pantsB, rotX = legAngleL, tex = TexId.FABRIC_WEAVE)
+        drawCharacterPart(limbMesh, x, yOff, z, yaw, -0.095f, 0.34f * heightScale, 0f, 0.20f, 0.58f * heightScale, 0.20f, pantsR, pantsG, pantsB, rotX = legAngleL, tex = TexId.FABRIC_WEAVE)
         drawCharacterPart(MeshLibrary.meshShoeSculpted, x, yOff, z, yaw, -0.095f, 0.07f, lToeZ, 0.14f, 0.10f, 0.25f, 0.16f, 0.20f, 0.26f)
         drawCharacterPart(MeshLibrary.meshShoeSculpted, x, yOff, z, yaw, -0.095f, 0.042f, lToeZ, 0.145f, 0.038f, 0.255f, 0.92f, 0.94f, 0.96f)
 
-        drawCharacterPart(MeshLibrary.meshLimbTapered, x, yOff, z, yaw, 0.095f, 0.34f * heightScale, 0f, 0.20f, 0.58f * heightScale, 0.20f, pantsR, pantsG, pantsB, rotX = legAngleR, tex = TexId.FABRIC_WEAVE)
+        drawCharacterPart(limbMesh, x, yOff, z, yaw, 0.095f, 0.34f * heightScale, 0f, 0.20f, 0.58f * heightScale, 0.20f, pantsR, pantsG, pantsB, rotX = legAngleR, tex = TexId.FABRIC_WEAVE)
         drawCharacterPart(MeshLibrary.meshShoeSculpted, x, yOff, z, yaw, 0.095f, 0.07f, rToeZ, 0.14f, 0.10f, 0.25f, 0.16f, 0.20f, 0.26f)
         drawCharacterPart(MeshLibrary.meshShoeSculpted, x, yOff, z, yaw, 0.095f, 0.042f, rToeZ, 0.145f, 0.038f, 0.255f, 0.92f, 0.94f, 0.96f)
 
@@ -625,13 +803,33 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         drawCharacterPart(MeshLibrary.unitCylinder, x, yOff, z, yaw, 0f, 0.67f * heightScale, 0f, 0.35f, 0.055f, 0.24f, 0.12f, 0.10f, 0.10f)
         drawCharacterPart(MeshLibrary.unitCube, x, yOff, z, yaw, 0f, 0.67f * heightScale, 0.12f, 0.07f, 0.045f, 0.025f, 0.88f, 0.72f, 0.22f)
 
-        // Sculpted Torso with Anatomical Shoulder & Waist Silhouette (+ Uniform Texture)
+        // Diverse Indonesian Outfit Textures & Proportions
         val torsoW = if (isFemale) 0.39f else 0.44f
-        val torsoTex = if (isUniform) TexId.UNIFORM_NAYREX else TexId.FABRIC_WEAVE
-        val tR = if (isUniform) (0.78f + shirtR * 0.22f) else shirtR
-        val tG = if (isUniform) (0.78f + shirtG * 0.22f) else shirtG
-        val tB = if (isUniform) (0.78f + shirtB * 0.22f) else shirtB
-        drawCharacterPart(MeshLibrary.meshHumanTorso, x, yOff, z, yaw, 0f, 0.96f * heightScale, 0f, torsoW, 0.58f * heightScale, 0.34f, tR, tG, tB, tex = torsoTex)
+        val torsoTex = when {
+            isUniform -> TexId.UNIFORM_NAYREX
+            outfitStyle == NpcOutfitStyle.BATIK_ID -> TexId.BATIK_PATTERN
+            outfitStyle == NpcOutfitStyle.CASUAL -> TexId.CASUAL_STRIPE
+            else -> TexId.FABRIC_WEAVE
+        }
+        val tR = when {
+            isUniform -> (0.78f + shirtR * 0.22f)
+            outfitStyle == NpcOutfitStyle.BATIK_ID -> 0.96f
+            else -> shirtR
+        }
+        val tG = when {
+            isUniform -> (0.78f + shirtG * 0.22f)
+            outfitStyle == NpcOutfitStyle.BATIK_ID -> 0.92f
+            else -> shirtG
+        }
+        val tB = when {
+            isUniform -> (0.78f + shirtB * 0.22f)
+            outfitStyle == NpcOutfitStyle.BATIK_ID -> 0.88f
+            else -> shirtB
+        }
+        drawCharacterPart(torsoMesh, x, yOff, z, yaw, 0f, 0.96f * heightScale, 0f, torsoW, 0.58f * heightScale, 0.34f, tR, tG, tB, tex = torsoTex)
+        if (outfitStyle == NpcOutfitStyle.SENIOR_JACKET && !isUniform) {
+            drawCharacterPart(torsoMesh, x, yOff, z, yaw, 0f, 0.98f * heightScale, -0.02f, torsoW + 0.03f, 0.52f * heightScale, 0.30f, 0.24f, 0.28f, 0.34f, tex = TexId.FABRIC_WEAVE)
+        }
         drawCharacterPart(MeshLibrary.unitCylinder, x, yOff, z, yaw, 0f, 1.22f * heightScale, 0f, 0.19f, 0.06f, 0.18f, (shirtR + 0.14f).coerceAtMost(1f), (shirtG + 0.16f).coerceAtMost(1f), (shirtB + 0.16f).coerceAtMost(1f))
 
         val skinToneFactor = when (variantSeed % 3) {
@@ -645,13 +843,16 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
 
         val repairWave = if (repairing) sin(animTime * 6f) * 14f else 0f
         val rightArmRot = when {
+            climbing -> -135f + stride * 28f
             onPhone -> -118f
             carrying -> -56f
             repairing -> -64f + repairWave
             sitting -> -52f
+            isSpeaking -> -32f + talkGesture
             else -> -legSwing
         }
         val leftArmRot = when {
+            climbing -> -135f - stride * 28f
             carrying -> -56f
             repairing -> -54f - repairWave * 0.5f
             sitting -> -52f
@@ -660,33 +861,40 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
 
         // Tapered Sculpted Arms & Anatomical Palms
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.235f, 1.15f * heightScale, 0f, 0.14f, 0.14f, 0.14f, shirtR, shirtG, shirtB)
-        drawCharacterPart(MeshLibrary.meshLimbTapered, x, yOff, z, yaw, -0.255f, 0.96f * heightScale, 0.03f, 0.16f, 0.44f * heightScale, 0.16f, shirtR * 0.92f, shirtG * 0.92f, shirtB * 0.92f, rotX = leftArmRot, rotZ = 6f, tex = TexId.FABRIC_WEAVE)
+        drawCharacterPart(limbMesh, x, yOff, z, yaw, -0.255f, 0.96f * heightScale, 0.03f, 0.16f, 0.44f * heightScale, 0.16f, shirtR * 0.92f, shirtG * 0.92f, shirtB * 0.92f, rotX = leftArmRot, rotZ = 6f, tex = TexId.FABRIC_WEAVE)
         drawCharacterPart(MeshLibrary.meshPalmAnatomical, x, yOff, z, yaw, -0.265f, (0.73f + if (leftArmRot < -30f) 0.18f else 0f) * heightScale, 0.04f + (if (leftArmRot < -30f) 0.22f else 0f), 0.11f, 0.09f, 0.13f, skinR, skinG, skinB, rotX = leftArmRot * 0.4f, tex = TexId.SKIN_TONE)
 
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.235f, 1.15f * heightScale, 0f, 0.14f, 0.14f, 0.14f, shirtR, shirtG, shirtB)
-        drawCharacterPart(MeshLibrary.meshLimbTapered, x, yOff, z, yaw, 0.255f, 0.96f * heightScale, 0.03f, 0.16f, 0.44f * heightScale, 0.16f, shirtR * 0.92f, shirtG * 0.92f, shirtB * 0.92f, rotX = rightArmRot, rotZ = -6f, tex = TexId.FABRIC_WEAVE)
+        drawCharacterPart(limbMesh, x, yOff, z, yaw, 0.255f, 0.96f * heightScale, 0.03f, 0.16f, 0.44f * heightScale, 0.16f, shirtR * 0.92f, shirtG * 0.92f, shirtB * 0.92f, rotX = rightArmRot, rotZ = -6f, tex = TexId.FABRIC_WEAVE)
         drawCharacterPart(MeshLibrary.meshPalmAnatomical, x, yOff, z, yaw, 0.265f, (0.73f + if (rightArmRot < -30f) 0.20f else 0f) * heightScale, 0.04f + (if (rightArmRot < -30f) 0.22f else 0f), 0.11f, 0.09f, 0.13f, skinR, skinG, skinB, rotX = rightArmRot * 0.4f, tex = TexId.SKIN_TONE)
 
-        // Sculpted Neck, Jawlined Cranium Head & Facial Feature Texture
-        drawCharacterPart(MeshLibrary.meshLimbTapered, x, yOff, z, yaw, 0f, 1.27f * heightScale, 0f, 0.14f, 0.12f, 0.14f, skinR * 0.95f, skinG * 0.95f, skinB * 0.95f, tex = TexId.SKIN_TONE)
-        drawCharacterPart(MeshLibrary.meshHumanHead, x, yOff, z, yaw, 0f, 1.44f * heightScale, 0f, 0.30f, 0.34f, 0.31f, skinToneFactor, skinToneFactor, skinToneFactor, tex = TexId.HUMAN_FACE)
+        // Sculpted Neck, Jawlined Cranium Head & Facial Feature Texture (with expressive talking nod)
+        drawCharacterPart(limbMesh, x, yOff, z, yaw, 0f, 1.27f * heightScale, 0f, 0.14f, 0.12f, 0.14f, skinR * 0.95f, skinG * 0.95f, skinB * 0.95f, tex = TexId.SKIN_TONE)
+        drawCharacterPart(headMesh, x, yOff, z, yaw, 0f, 1.44f * heightScale, 0f, 0.30f, 0.34f, 0.31f, skinToneFactor, skinToneFactor, skinToneFactor, rotX = talkNod, tex = TexId.HUMAN_FACE)
         // Ears
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, -0.14f, 1.43f * heightScale, -0.01f, 0.048f, 0.072f, 0.048f, skinR * 0.92f, skinG * 0.90f, skinB * 0.88f)
         drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0.14f, 1.43f * heightScale, -0.01f, 0.048f, 0.072f, 0.048f, skinR * 0.92f, skinG * 0.90f, skinB * 0.88f)
 
-        // Sculpted Hair Volume
-        val hairR = if (variantSeed % 4 == 2) 0.24f else 0.12f
-        val hairG = if (variantSeed % 4 == 2) 0.16f else 0.10f
-        val hairB = if (variantSeed % 4 == 2) 0.12f else 0.11f
-        drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.50f * heightScale, -0.028f, 0.305f, 0.22f, 0.305f, hairR, hairG, hairB)
-        if (isFemale) {
-            drawCharacterPart(MeshLibrary.meshLimbTapered, x, yOff, z, yaw, 0f, 1.38f * heightScale, -0.14f, 0.24f, 0.34f, 0.16f, hairR, hairG, hairB)
+        // Sculpted Hair, Hijab or Nayrex Cap
+        val isSenior = ageGroup == NpcAgeGroup.SENIOR
+        val hairR = if (isSenior) 0.72f else if (variantSeed % 4 == 2) 0.24f else 0.12f
+        val hairG = if (isSenior) 0.72f else if (variantSeed % 4 == 2) 0.16f else 0.10f
+        val hairB = if (isSenior) 0.75f else if (variantSeed % 4 == 2) 0.12f else 0.11f
+        if (isFemale && outfitStyle == NpcOutfitStyle.HIJAB_CASUAL) {
+            drawCharacterPart(MeshLibrary.meshHairHijab, x, yOff, z, yaw, 0f, 1.45f * heightScale, -0.01f, 0.35f, 0.42f, 0.36f, (shirtR * 0.7f + 0.25f).coerceAtMost(1f), (shirtG * 0.7f + 0.25f).coerceAtMost(1f), (shirtB * 0.7f + 0.25f).coerceAtMost(1f), tex = TexId.FABRIC_WEAVE)
         } else {
-            drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.55f * heightScale, 0.055f, 0.22f, 0.11f, 0.18f, hairR + 0.02f, hairG + 0.02f, hairB + 0.02f)
+            drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.50f * heightScale, -0.028f, 0.305f, 0.22f, 0.305f, hairR, hairG, hairB)
+            if (isFemale) {
+                drawCharacterPart(limbMesh, x, yOff, z, yaw, 0f, 1.38f * heightScale, -0.14f, 0.24f, 0.34f, 0.16f, hairR, hairG, hairB)
+            } else if (hasCap) {
+                drawCharacterPart(MeshLibrary.meshCapVisor, x, yOff, z, yaw, 0f, 1.56f * heightScale, 0.02f, 0.34f, 0.26f, 0.36f, 0.08f, 0.48f, 0.88f, tex = TexId.FABRIC_WEAVE)
+            } else {
+                drawCharacterPart(MeshLibrary.unitSphere, x, yOff, z, yaw, 0f, 1.55f * heightScale, 0.055f, 0.22f, 0.11f, 0.18f, hairR + 0.02f, hairG + 0.02f, hairB + 0.02f)
+            }
         }
 
         if (carrying) {
-            drawCharacterPart(MeshLibrary.meshRouterSculptedShell, x, yOff, z, yaw, 0f, 0.94f * heightScale, 0.32f, 0.36f, 0.14f, 0.26f, 0.14f, 0.68f, 0.92f, emissive = 0.22f, tex = TexId.PLASTIC_ROUGH)
+            drawCharacterPart(Asset3dManager.getMesh("router_shell", lod), x, yOff, z, yaw, 0f, 0.94f * heightScale, 0.32f, 0.38f, 0.14f, 0.26f, 0.14f, 0.68f, 0.92f, emissive = 0.22f, tex = TexId.PLASTIC_ROUGH)
         }
     }
 
@@ -695,7 +903,6 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         shader.drawMesh(MeshLibrary.unitCube, 0f, -0.15f, 0f, 34f, 0.3f, 22f, 0f, 0.22f, 0.42f, 0.24f, roughness = 0.88f)
         shader.drawMesh(MeshLibrary.unitCube, 0f, 0.01f, 1.6f, 34f, 0.04f, 3.4f, 0f, 0.85f, 0.85f, 0.85f, tex = TexId.ASPHALT, tileU = 12f, tileV = 2f, roughness = 0.72f)
         if (s.weather.rainIntensity > 0.3f) {
-            // Wet reflective road puddles
             shader.drawMesh(MeshLibrary.unitCylinder, -2.8f, 0.035f, 1.5f, 1.6f, 0.012f, 0.95f, 0f, 0.38f, 0.52f, 0.68f, 0.76f, roughness = 0.06f, metallic = 0.35f)
             shader.drawMesh(MeshLibrary.unitCylinder, 2.4f, 0.035f, 1.9f, 1.3f, 0.012f, 0.85f, 0f, 0.38f, 0.52f, 0.68f, 0.76f, roughness = 0.06f, metallic = 0.35f)
         }
@@ -704,15 +911,16 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         }
         shader.drawMesh(MeshLibrary.unitCube, 0f, 0.03f, -0.6f, 34f, 0.06f, 1.1f, 0f, 0.76f, 0.78f, 0.80f, tex = TexId.FLOOR_TILE, tileU = 14f, tileV = 1f)
 
-        // ISP Fiber Utility Poles, ODP Fat Boxes & Overhead Lines
+        // ISP Fiber Utility Poles, Textured ODP Distribution Boxes & Curved Catenary Overhead Cables
+        val poleLod = Asset3dManager.computeLod(s.graphicsQuality, 0f, -0.2f, camX, camZ)
         for (px in -9..9 step 6) {
             shader.drawMesh(MeshLibrary.unitCylinder, px.toFloat(), 2.2f, -0.2f, 0.18f, 4.4f, 0.18f, 0f, 0.38f, 0.38f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
             shader.drawMesh(MeshLibrary.unitCube, px.toFloat(), 4.1f, -0.2f, 0.9f, 0.12f, 0.12f, 0f, 0.48f, 0.50f, 0.54f)
             val isOutageHere = s.activeOutageZone == s.fieldZone
-            shader.drawMesh(MeshLibrary.unitBeveledBox, px.toFloat(), 2.8f, -0.08f, 0.26f, 0.34f, 0.16f, 0f, 0.90f, 0.92f, 0.95f, tex = TexId.PLASTIC_ROUGH)
-            shader.drawMesh(MeshLibrary.unitSphere, px.toFloat(), 2.85f, 0.02f, 0.07f, 0.07f, 0.04f, 0f, if (isOutageHere) 0.98f else 0.12f, if (isOutageHere) 0.18f else 0.92f, 0.22f, emissive = 0.85f)
+            shader.drawMesh(MeshLibrary.unitBeveledBox, px.toFloat(), 2.8f, -0.06f, 0.30f, 0.40f, 0.18f, 0f, 0.94f, 0.96f, 0.98f, tex = TexId.ODP_BOX_LABEL)
+            shader.drawMesh(MeshLibrary.unitSphere, px.toFloat(), 2.88f, 0.05f, 0.07f, 0.07f, 0.04f, 0f, if (isOutageHere) 0.98f else 0.12f, if (isOutageHere) 0.18f else 0.92f, 0.22f, emissive = 0.85f)
             if (px < 9) {
-                shader.drawMesh(MeshLibrary.unitCube, px + 3f, 4.05f, -0.2f, 6.0f, 0.03f, 0.03f, 0f, 0.08f, 0.10f, 0.14f)
+                Model3dDrawer.drawCatenarySpan3D(shader, px.toFloat(), 4.05f, -0.2f, (px + 6).toFloat(), 4.05f, -0.2f, 0.045f, 0.08f, 0.10f, 0.14f, lod = poleLod)
             }
         }
 
@@ -722,10 +930,15 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             FieldLocationType.entries[(s.fieldLocationType.ordinal + 1) % FieldLocationType.entries.size],
             FieldLocationType.entries[(s.fieldLocationType.ordinal + 2) % FieldLocationType.entries.size]
         )
+        val activeHouseIdx = s.fieldTargetHouseIndex % 3
+        val targetHx = -4.5f + activeHouseIdx * 4.5f
+        val targetHz = -4.0f
+        val nearestPoleX = if (targetHx < -1.5f) -3f else if (targetHx > 1.5f) 3f else 0f
+
         for (i in 0 until 3) {
             val hx = -4.5f + i * 4.5f
             val hz = -4.0f
-            val isTarget = (i == s.fieldTargetHouseIndex % 3)
+            val isTarget = (i == activeHouseIdx)
             val bType = if (isTarget) s.fieldLocationType else locTypes[i]
             drawFieldBuilding3D(bType, hx, hz, s.minuteOfDay)
 
@@ -734,12 +947,56 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 val beaconR = if (s.activeOutageZone == s.fieldZone) 0.98f else 0.96f
                 val beaconG = if (s.activeOutageZone == s.fieldZone) 0.24f else 0.76f
                 shader.drawMesh(MeshLibrary.unitCylinder, hx, 0.05f, hz + 1.95f, 1.2f, 0.06f, 1.2f, 0f, beaconR, beaconG, 0.14f, 0.85f, pulse)
-                drawCharacter(x = hx + 0.55f, z = hz + 1.85f, yaw = 0f, walk = 0f, pose = "idle", shirtR = 0.86f, shirtG = 0.48f, shirtB = 0.22f, variantSeed = i)
+                drawCharacter(x = hx + 0.65f, z = hz + 1.85f, yaw = 0f, walk = 0f, pose = "idle", shirtR = 0.86f, shirtG = 0.48f, shirtB = 0.22f, variantSeed = i, outfitStyle = NpcOutfitStyle.BATIK_ID, isSpeaking = true)
+
+                // Customer Drop Box Socket on wall + Technician Safety Ladder + Tool Bag
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx - 0.68f, 1.22f, hz + 1.44f, 0.22f, 0.28f, 0.12f, 0f, 0.92f, 0.95f, 0.98f, tex = TexId.ODP_BOX_LABEL)
+                shader.drawMesh(Asset3dManager.getMesh("ladder_frame", poleLod), nearestPoleX + 0.45f, 1.45f, -0.52f, 0.62f, 2.95f, 0.20f, 0f, 0.86f, 0.72f, 0.20f, rotX = -16f, tex = TexId.BRUSHED_METAL, metallic = 0.8f)
+                // Technician Tool Bag on sidewalk
+                shader.drawMesh(MeshLibrary.unitBeveledBox, hx - 1.15f, 0.18f, -0.55f, 0.44f, 0.28f, 0.28f, 15f, 0.10f, 0.44f, 0.82f, tex = TexId.FABRIC_WEAVE)
+
+                // Dynamic Interactive Catenary Fiber Dropcore Spline Connections
+                val conns = s.repairWorkState.fieldConnections
+                val cGlow = 0.35f + 0.35f * sin(animTime * 4f)
+                if ("odp_pole" in conns) {
+                    Model3dDrawer.drawCatenarySpan3D(shader, nearestPoleX, 2.85f, -0.06f, nearestPoleX, 4.02f, -0.2f, 0.055f, 0.10f, 0.88f, 0.98f, emissive = 0.35f, lod = poleLod)
+                }
+                if ("pole_clamp" in conns) {
+                    Model3dDrawer.drawCatenarySpan3D(shader, nearestPoleX, 4.02f, -0.2f, targetHx - 1.0f, 2.55f, targetHz + 1.38f, 0.055f, 0.12f, 0.94f, 0.52f, emissive = 0.35f, lod = poleLod)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitTorus, targetHx - 1.0f, 2.55f, targetHz + 1.40f, 0.24f, 0.06f, 0.24f, 0f, 0.10f, 0.85f, 1.0f, 0.9f, cGlow)
+                }
+                if ("clamp_house" in conns) {
+                    Model3dDrawer.drawCatenarySpan3D(shader, targetHx - 1.0f, 2.55f, targetHz + 1.38f, targetHx - 0.68f, 1.22f, targetHz + 1.44f, 0.05f, 0.96f, 0.82f, 0.18f, emissive = 0.35f, lod = poleLod)
+                }
             }
         }
 
+        // Low-Poly Trees along neighborhood field road
+        for (tx in listOf(-8.2f, 8.2f)) {
+            val tLod = Asset3dManager.computeLod(s.graphicsQuality, tx, -4.4f, camX, camZ)
+            shader.drawMesh(MeshLibrary.unitCylinder, tx, 0.75f, -4.4f, 0.26f, 1.5f, 0.26f, 0f, 0.48f, 0.30f, 0.18f, tex = TexId.WOOD_WARM)
+            shader.drawMesh(Asset3dManager.getMesh("tree_canopy", tLod), tx, 1.95f, -4.4f, 1.65f, 1.55f, 1.65f, (animTime * 4f) % 360f, 0.90f, 0.96f, 0.88f, tex = TexId.TREE_FOLIAGE)
+        }
+
         Model3dDrawer.drawVehicle3D(shader, s.vehicle, -6.5f, 0.02f, 1.6f)
-        drawCharacter(x = playerX, z = playerZ, yaw = playerYaw, walk = walkPhase, pose = if (s.activePose == "phone") "phone" else "carrying", shirtR = 0.10f, shirtG = 0.38f, shirtB = 0.76f, isUniform = true)
+        val climbElev = s.repairWorkState.ladderElevation.coerceIn(0f, 1f)
+        val derrexX = if (climbElev > 0.05f) nearestPoleX + 0.45f else playerX
+        val derrexZ = if (climbElev > 0.05f) -0.45f - climbElev * 0.25f else playerZ
+        val derrexPose = if (climbElev > 0.05f) "climbing" else if (s.activePose == "phone") "phone" else "carrying"
+        drawCharacter(
+            x = derrexX,
+            z = derrexZ,
+            yaw = if (climbElev > 0.05f) 180f else playerYaw,
+            walk = if (climbElev > 0.05f) animTime * 5.2f else walkPhase,
+            pose = derrexPose,
+            shirtR = 0.10f,
+            shirtG = 0.38f,
+            shirtB = 0.76f,
+            isUniform = true,
+            hasCap = true,
+            elevationY = climbElev * 1.95f
+        )
 
         // Heavy Rain & Storm Lightning Streaks scaled by Graphics Quality (0..3)
         if (s.weather.rainIntensity > 0.3f) {
@@ -828,7 +1085,6 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         }
         val spin = sin(animTime * 0.45f) * 7f
         val showOpen = s.activeMinigame == MinigameType.ROUTER_ASSEMBLY ||
-            s.activeMinigame == MinigameType.ROUTER_TROUBLESHOOTING ||
             s.activeMinigame == MinigameType.CLEANING_DUST ||
             s.activeMinigame == MinigameType.PCB_DIAGNOSTIC ||
             s.activeMinigame == MinigameType.COMPONENT_REPLACE ||
@@ -881,16 +1137,27 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         val handBobY = abs(sin(animTime * 5.0f)) * 0.025f
         val activeTool = s.repairWorkState.activeTool
         val leftTool = if (activeTool == WorkbenchTool.MULTIMETER) WorkbenchTool.MULTIMETER else null
+        val selectedBolt = s.repairWorkState.screws.getOrNull(s.repairWorkState.selectedScrewIndex)
+        val screwTracking = s.activeMinigame == MinigameType.ROUTER_TROUBLESHOOTING &&
+            activeTool == WorkbenchTool.OBENG &&
+            selectedBolt != null && !selectedBolt.removed &&
+            !s.repairWorkState.lidRemoved
+        val rightX = if (screwTracking && selectedBolt != null) selectedBolt.localX * 1.05f + 0.14f else 0.36f + handBobX
+        val rightY = if (screwTracking && selectedBolt != null) 0.54f - selectedBolt.turnProgress * 0.04f else 0.36f + handBobY
+        val rightZ = if (screwTracking && selectedBolt != null) selectedBolt.localZ * 1.05f + 0.22f else 0.46f
+        val toolSpin = if (screwTracking && selectedBolt != null) selectedBolt.turnProgress * 720f else 0f
+
         Model3dDrawer.drawRiggedHand3D(
             shader = shader,
             isRightHand = true,
-            baseX = 0.36f + handBobX,
-            baseY = 0.36f + handBobY,
-            baseZ = 0.46f,
-            yaw = -18f,
+            baseX = rightX,
+            baseY = rightY,
+            baseZ = rightZ,
+            yaw = if (screwTracking) -8f else -18f,
             gripCurl = 0.92f,
             tool = activeTool,
-            animTime = animTime
+            animTime = animTime,
+            toolSpinDeg = toolSpin
         )
         Model3dDrawer.drawRiggedHand3D(
             shader = shader,
