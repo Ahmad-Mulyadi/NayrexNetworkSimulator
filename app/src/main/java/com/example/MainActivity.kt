@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashGuard.install(applicationContext)
+        com.example.engine3d.GlbAssetRegistry.init(applicationContext)
         // STEP 1: Mandatory App Check configuration before Compose UI or ViewModels
         configureAppCheck(this, intent)
 

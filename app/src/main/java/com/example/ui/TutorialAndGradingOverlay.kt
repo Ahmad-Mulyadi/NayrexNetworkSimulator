@@ -251,11 +251,11 @@ fun JobGradeResultModal(
     onContinue: () -> Unit
 ) {
     val gradeColor = when (result.grade) {
-        "S" -> NayrexCyanBright
-        "A" -> NayrexEmerald
+        "S" -> Color(0xFF16A34A)
+        "A" -> Color(0xFF0284C7)
         "B" -> NayrexBlue
-        "C" -> NayrexAmber
-        else -> NayrexCrimson
+        "C" -> Color(0xFFD97706)
+        else -> Color(0xFFDC2626)
     }
     val stampLabel = when {
         result.averageScore >= 95 -> "SEMPURNA!"
@@ -263,297 +263,184 @@ fun JobGradeResultModal(
         result.averageScore >= 72 -> "BAIK!"
         else -> "GRADE ${result.grade}"
     }
+    val stepsList = result.stepBreakdowns.ifEmpty {
+        listOf(
+            StepScoreBreakdown("Buka Cover & Diagnosa", result.averageScore, if (result.averageScore >= 90) "Sempurna" else "Baik"),
+            StepScoreBreakdown("Tes Nilai Komponen PCB", result.averageScore, if (result.averageScore >= 90) "Sempurna" else "Baik"),
+            StepScoreBreakdown("Ganti & Solder Sambungan", result.averageScore, if (result.averageScore >= 90) "Sempurna" else "Baik"),
+            StepScoreBreakdown("Pasang Cover & Uji Sinyal", result.averageScore, if (result.averageScore >= 90) "Sempurna" else "Baik")
+        )
+    }
     val nextRank = TechnicianRank.nextRank(rank)
     val prevMin = rank.minXp
     val nextMin = nextRank?.minXp ?: (prevMin + 500)
-    val xpFrac = ((currentXp - prevMin).toFloat() / (nextMin - prevMin).coerceAtLeast(1)).coerceIn(0.06f, 1f)
-    val stepsList = result.stepBreakdowns.ifEmpty {
-        listOf(
-            StepScoreBreakdown("Pemeriksaan & Rakit", result.averageScore, if (result.averageScore >= 90) "SEMPURNA!" else "BAGUS!"),
-            StepScoreBreakdown("Koneksi & Konfigurasi", result.averageScore, if (result.averageScore >= 90) "SEMPURNA!" else "BAGUS!"),
-            StepScoreBreakdown("Uji Kecepatan SLA", result.averageScore, if (result.averageScore >= 90) "SEMPURNA!" else "BAGUS!")
-        )
-    }
+    val xpFrac = ((currentXp - prevMin).toFloat() / (nextMin - prevMin).coerceAtLeast(1)).coerceIn(0.08f, 1f)
 
-    var showDetail by remember { mutableStateOf(false) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xD0090E17))
-            .clickable(enabled = false) {}
-            .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center
+    NayrexGlossyModal(
+        title = if (result.isLearnMode) "Laporan Latihan Servis" else "Laporan Servis",
+        subtitle = "${result.deviceOrPackage} • ${result.customerName}",
+        headerIcon = Icons.Default.FactCheck,
+        ticketBadge = "TICKET ${result.ticketCode}",
+        onClose = onContinue,
+        closeTestTag = "job_grade_close_x",
+        maxWidth = 780.dp,
+        maxHeightFraction = 0.88f,
+        dismissOnOutsideClick = false
     ) {
-        StickyPaperCard(
-            tapeAtTopCenter = true,
-            modifier = Modifier
-                .fillMaxWidth(0.78f)
-                .widthIn(min = 460.dp, max = 680.dp)
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Left device preview card
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(0.34f).fillMaxHeight().border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
             ) {
-                // Header: LAPORAN SERVIS + TICKET chip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (result.isLearnMode) "LAPORAN LATIHAN SERVIS" else "LAPORAN SERVIS",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = NayrexTextPrimary,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "${result.deviceOrPackage} • ${result.customerName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NayrexTextSecondary,
-                            maxLines = 1
-                        )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFFBFDBFE)))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Router, contentDescription = null, tint = NayrexDeepNavy, modifier = Modifier.size(54.dp))
+                        }
+                        Text(result.deviceOrPackage, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, maxLines = 2)
                         if (result.issueSummary.isNotBlank()) {
-                            Text(
-                                text = result.issueSummary,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NayrexCyanBright,
-                                maxLines = 1
-                            )
+                            Text(result.issueSummary, fontSize = 10.sp, color = NayrexOsInkMuted, lineHeight = 14.sp, maxLines = 3)
                         }
                     }
                     Surface(
-                        color = NayrexNavyElevated,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.border(1.dp, NayrexCyanBright.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        color = Color(0xFFEFF6FF),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "TICKET ${result.ticketCode}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = NayrexCyanBright,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = NayrexPanelBorder)
-
-                // Numbered Step Performance Rows
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val visibleSteps = if (showDetail) stepsList else stepsList.take(4)
-                    visibleSteps.forEachIndexed { idx, step ->
-                        val stepFrac = (step.score / 100f).coerceIn(0.1f, 1f)
-                        val barColor = when {
-                            step.score >= 92 -> NayrexEmerald
-                            step.score >= 78 -> NayrexCyanBright
-                            else -> NayrexAmber
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(barColor.copy(alpha = 0.18f))
-                                    .border(1.dp, barColor, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("${idx + 1}", style = MaterialTheme.typography.labelSmall, color = barColor, fontWeight = FontWeight.ExtraBold)
-                            }
-                            Text(
-                                text = step.stepName,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = NayrexTextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.widthIn(min = 130.dp, max = 165.dp)
-                            )
+                        Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(rank.title, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = NayrexBlue)
                             LinearProgressIndicator(
-                                progress = { stepFrac },
-                                color = barColor,
-                                trackColor = Color(0xFF23324D),
-                                modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp))
+                                progress = { xpFrac },
+                                color = NayrexBlue,
+                                trackColor = Color(0xFFCBD5E1),
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                             )
-                            Text(
-                                text = if (showDetail) "${step.score}% • ${step.statusLabel}" else step.statusLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = barColor,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.width(if (showDetail) 118.dp else 74.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (showDetail) {
-                    Surface(
-                        color = Color(0xFF0E1626),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, NayrexCyanBright.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Rincian Laporan Teknis & Keuangan", style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
-                            Text("• Tiket: ${result.ticketCode} (${result.jobTitle})", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
-                            Text("• Upah Dasar: ${formatRupiah(result.baseFee)}  |  Bonus Kualitas/Tip: ${formatRupiah(result.tipBonus)}", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
-                            Text("• Material: Router ×${result.usedRouters}, Kabel ×${result.usedCables}, SC ×${result.usedConnectors}", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
-                            Text("• Dampak: +${result.xpGained} Tech EXP, Reputasi ${if (result.repDelta >= 0) "+${result.repDelta}" else "${result.repDelta}"}", style = MaterialTheme.typography.labelSmall, color = NayrexEmerald)
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = NayrexPanelBorder)
-
-                // Kualitas Servis Meter + Stamp Badge
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Kualitas Servis", style = MaterialTheme.typography.titleMedium, color = NayrexTextPrimary, fontWeight = FontWeight.ExtraBold)
-                            Text("${result.averageScore}%", style = MaterialTheme.typography.titleLarge, color = gradeColor, fontWeight = FontWeight.ExtraBold)
-                        }
-                        LinearProgressIndicator(
-                            progress = { (result.averageScore / 100f).coerceIn(0.05f, 1f) },
-                            color = gradeColor,
-                            trackColor = Color(0xFF23324D),
-                            modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(5.dp))
-                        )
-                        Text(
-                            text = "\"${result.customerFeedback}\"",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NayrexTextSecondary,
-                            maxLines = 2
-                        )
-                    }
-
-                    // Grade Stamp Badge
-                    Box(
-                        modifier = Modifier
-                            .shadow(4.dp, RoundedCornerShape(10.dp))
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(gradeColor.copy(alpha = 0.14f))
-                            .border(2.dp, gradeColor, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stampLabel, style = MaterialTheme.typography.labelLarge, color = gradeColor, fontWeight = FontWeight.ExtraBold)
-                            Text("Nilai ${result.grade}", style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                // Part terpakai + Financials + Tech Rank EXP
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = NayrexNavySurface,
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.weight(1f).border(1.dp, NayrexPanelBorder, RoundedCornerShape(9.dp))
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Part terpakai", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
-                            Text(
-                                "Router ×${result.usedRouters}  •  Kabel ×${result.usedCables}  •  SC ×${result.usedConnectors}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NayrexCyanBright,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Surface(
-                        color = NayrexNavySurface,
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.weight(0.95f).border(1.dp, NayrexPanelBorder, RoundedCornerShape(9.dp))
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            val repSign = if (result.repDelta >= 0) "+${result.repDelta}" else "${result.repDelta}"
-                            val satSign = if (result.satisfactionDelta >= 0) "+${result.satisfactionDelta}%" else "${result.satisfactionDelta}%"
-                            Text("Reputasi & Rank (${rank.title})", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, maxLines = 1)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("$repSign Rep • $satSign", style = MaterialTheme.typography.labelSmall, color = NayrexEmerald, fontWeight = FontWeight.Bold)
-                                LinearProgressIndicator(
-                                    progress = { xpFrac },
-                                    color = NayrexCyanBright,
-                                    trackColor = Color(0xFF1E293B),
-                                    modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp))
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (result.reServiceRisk) {
-                    Surface(
-                        color = Color(0xFF2D151B),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, NayrexCrimson.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    ) {
-                        Text(
-                            "Peringatan: Skor di bawah 65% berisiko memicu komplain servis ulang dari pelanggan!",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFCA5A5),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (result.isLearnMode) "Mode Latihan (Tanpa biaya/stok)" else "Total Dibayar: ${formatRupiah(result.totalPay)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NayrexEmerald,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        if (!result.isLearnMode) {
-                            Text(
-                                text = "Upah ${formatRupiah(result.baseFee)} + Tip ${formatRupiah(result.tipBonus)} • +${result.xpGained} EXP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NayrexTextSecondary
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { showDetail = !showDetail },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("job_grade_detail_button")
-                        ) {
-                            Text(if (showDetail) "Tutup Detail" else "Lihat Detail", color = NayrexCyanBright, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = onContinue,
-                            colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("job_grade_continue_button")
-                        ) {
-                            Text("Lanjutkan", fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
             }
+
+            // Right Detail Pekerjaan checklist + Kualitas Servis % + SEMPURNA! Stamp
+            Column(
+                modifier = Modifier.weight(0.66f).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = NayrexBlue, modifier = Modifier.size(16.dp))
+                            Text("Detail Pekerjaan", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                        }
+                        stepsList.take(5).forEachIndexed { idx, step ->
+                            val ok = step.score >= 70
+                            val pillColor = if (ok) Color(0xFF16A34A) else Color(0xFFD97706)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(20.dp).clip(CircleShape).background(NayrexDeepNavy),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("${idx + 1}", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Text(step.stepName, fontSize = 11.sp, color = NayrexDeepNavy, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = pillColor, modifier = Modifier.size(15.dp))
+                                Surface(color = pillColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                                    Text(step.statusLabel, fontSize = 9.sp, color = pillColor, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Kualitas Servis % + Glowing SEMPURNA! Stamp
+                Surface(
+                    color = Color(0xFFDBEAFE),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.2.dp, Color(0xFF93C5FD), RoundedCornerShape(14.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Default.Star, contentDescription = null, tint = NayrexStarAmber, modifier = Modifier.size(15.dp))
+                                Text("Kualitas Servis", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                            }
+                            Text("${result.averageScore}%", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                            Text("\"${result.customerFeedback}\"", fontSize = 10.sp, color = NayrexOsInkMuted, maxLines = 2)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .shadow(6.dp, RoundedCornerShape(12.dp), ambientColor = gradeColor, spotColor = gradeColor)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(gradeColor.copy(alpha = 0.16f))
+                                .border(2.5.dp, gradeColor, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(stampLabel, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = gradeColor)
+                        }
+                    }
+                }
+
+                // Bottom rewards bar
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (result.isLearnMode) "Latihan Gratis" else formatRupiah(result.totalPay),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF15803D)
+                        )
+                        Text("•", color = Color(0xFFCBD5E1))
+                        Text("EXP +${result.xpGained}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexBlue)
+                        Text("•", color = Color(0xFFCBD5E1))
+                        Text("Router ×${result.usedRouters}  Kabel ×${result.usedCables}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NayrexOsInkMuted)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NayrexGoldButton(
+                text = "Selesai",
+                leadingIcon = Icons.Default.Check,
+                testTag = "job_grade_continue_button",
+                modifier = Modifier.widthIn(min = 180.dp).height(46.dp),
+                onClick = onContinue
+            )
         }
     }
 }

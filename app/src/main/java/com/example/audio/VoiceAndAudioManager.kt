@@ -482,8 +482,7 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                     playTone(880.0, 140, vol * 0.45f)
                 }
                 SoundEffect.DOOR_CHIME -> {
-                    playTone(1318.5, 95, vol * 0.45f)
-                    playTone(987.77, 160, vol * 0.40f)
+                    playDoorBellChime(vol * 0.55f)
                 }
                 SoundEffect.THUNDER -> {
                     playNoiseBurst(540, vol * 0.55f, lowPass = 0.94)
@@ -618,6 +617,51 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
             track.write(samples, 0, samples.size)
             track.play()
             Thread.sleep(abs(durationMs.toLong()) + 30L)
+            track.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun playDoorBellChime(gain: Float) {
+        if (released) return
+        val sampleRate = 22050
+        val durationMs = 460
+        val count = sampleRate * durationMs / 1000
+        val samples = ShortArray(count)
+        val noteSwitchSample = (sampleRate * 0.14).toInt()
+        for (i in 0 until count) {
+            val t1 = i.toDouble() / sampleRate
+            val env1 = exp(-7.5 * t1) * (t1 / 0.004).coerceIn(0.0, 1.0)
+            val bell1 = (sin(2.0 * PI * 1318.5 * t1) + 0.35 * sin(2.0 * PI * 2637.0 * t1) + 0.18 * sin(2.0 * PI * 3639.0 * t1)) * env1
+            val bell2 = if (i >= noteSwitchSample) {
+                val t2 = (i - noteSwitchSample).toDouble() / sampleRate
+                val env2 = exp(-6.2 * t2) * (t2 / 0.004).coerceIn(0.0, 1.0)
+                (sin(2.0 * PI * 987.77 * t2) + 0.35 * sin(2.0 * PI * 1975.5 * t2) + 0.18 * sin(2.0 * PI * 2726.0 * t2)) * env2
+            } else 0.0
+            val mixed = (bell1 + bell2) * gain * 0.55
+            samples[i] = (mixed.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        try {
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(samples.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(samples, 0, samples.size)
+            track.play()
+            Thread.sleep(durationMs.toLong() + 30L)
             track.release()
         } catch (_: Exception) {
         }

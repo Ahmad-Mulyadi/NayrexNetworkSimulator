@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -366,10 +369,11 @@ fun RepairMinigameOverlay(
         onUpdateRepairWork { it.copy(activeTool = recommendedTool) }
     }
 
-    val cardBg = Color(0xEB141D2E)
-    val cardBorder = Color(0xFF2D4163)
+    val frostCardBrush = Brush.verticalGradient(listOf(Color(0xF5F7FBFF), Color(0xEDE3EFFD)))
+    val cardBorder = Color(0xFFB4D2F7)
     val ticketNum = job.id.filter { it.isDigit() }.ifBlank { "1" }.padStart(3, '0')
     val totalSteps = job.minigameSequence.size.coerceAtLeast(1)
+    val stepProgress = ((session.minigameIndex.toFloat()) / totalSteps.toFloat()).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -377,20 +381,24 @@ fun RepairMinigameOverlay(
             .safeDrawingPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        // TOP-LEFT: Floating Ticket Card & Step Dots
+        // TOP-LEFT: Frosty White-Blue Ticket Card & Step Dots (matching Minigame mockup)
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .widthIn(min = 216.dp, max = 256.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(cardBg)
-                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = NayrexDeepNavy, spotColor = NayrexDeepNavy)
+                .clip(RoundedCornerShape(16.dp))
+                .background(frostCardBrush)
+                .border(1.5.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(if (job.isEmergencyOutage) NayrexCrimson else NayrexCyanBright)
+                    .height(4.dp)
+                    .background(
+                        if (job.isEmergencyOutage) Brush.horizontalGradient(listOf(NayrexCrimson, Color(0xFFFF6B6B)))
+                        else Brush.horizontalGradient(listOf(NayrexHeaderBlueStart, NayrexCyanBright))
+                    )
             )
             Column(
                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
@@ -404,29 +412,38 @@ fun RepairMinigameOverlay(
                     Text(
                         text = if (job.isEmergencyOutage) "DARURAT #$ticketNum" else "TICKET #$ticketNum",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (job.isEmergencyOutage) NayrexCrimson else NayrexCyanBright,
+                        color = if (job.isEmergencyOutage) NayrexCrimson else NayrexOsInk,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Surface(
-                        color = if (session.isLearnMode || learnModeEnabled) NayrexEmerald else Color(0xFF1E3252),
-                        shape = RoundedCornerShape(6.dp)
+                        color = when {
+                            job.isEmergencyOutage -> NayrexCrimson
+                            session.isLearnMode || learnModeEnabled -> NayrexEmerald
+                            else -> NayrexCtaGoldTop
+                        },
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = if (session.isLearnMode || learnModeEnabled) "BELAJAR" else if (session.isOfficeBenchRepair) "BENGKEL 3D" else job.locationType.label,
+                            text = when {
+                                job.isEmergencyOutage -> "Darurat"
+                                session.isLearnMode || learnModeEnabled -> "Belajar"
+                                session.isOfficeBenchRepair -> "Bengkel 3D"
+                                else -> job.locationType.label
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = if (job.isEmergencyOutage || session.isLearnMode || learnModeEnabled) Color.White else NayrexCtaGoldInk,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
-                HorizontalDivider(color = cardBorder)
+                HorizontalDivider(color = cardBorder.copy(alpha = 0.7f))
                 TicketMiniRow("Pelanggan", job.customerName)
                 TicketMiniRow("Kondisi", job.deviceCondition.label)
                 TicketMiniRow("Cuaca", weather.label)
                 TicketMiniRow("Keluhan", job.issueSummary)
 
-                HorizontalDivider(color = cardBorder)
+                HorizontalDivider(color = cardBorder.copy(alpha = 0.7f))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -435,7 +452,7 @@ fun RepairMinigameOverlay(
                     Text(
                         text = "Langkah ${session.minigameIndex + 1}/$totalSteps",
                         style = MaterialTheme.typography.labelSmall,
-                        color = NayrexTextSecondary,
+                        color = NayrexOsInkMuted,
                         fontWeight = FontWeight.Bold
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -448,21 +465,21 @@ fun RepairMinigameOverlay(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(
                                         when {
-                                            done -> NayrexEmerald
-                                            active -> NayrexCyanBright
-                                            else -> NayrexNavyElevated
+                                            done -> NayrexEmeraldLight
+                                            active -> NayrexBlue
+                                            else -> Color(0xFFD1E2F6)
                                         }
                                     )
-                                    .border(1.dp, if (active) Color.White else cardBorder, RoundedCornerShape(8.dp)),
+                                    .border(1.dp, if (active) NayrexCtaGoldMid else Color.Transparent, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (done) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
                                 } else {
                                     Text(
                                         "${i + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (active) NayrexOnAccent else NayrexTextMuted,
+                                        color = if (active) Color.White else NayrexOsInkMuted,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
@@ -473,81 +490,153 @@ fun RepairMinigameOverlay(
                 Text(
                     text = currentType.title,
                     style = MaterialTheme.typography.labelLarge,
-                    color = NayrexTextPrimary,
+                    color = NayrexHeaderBlueStart,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
                 )
             }
         }
 
-        // TOP-RIGHT: Telemetry & Action Controls
+        // TOP-CENTER: Glowing Blue Step Status Pill (matching Minigame mockup)
+        Surface(
+            color = Color.Transparent,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = NayrexFrameGlowBlue, spotColor = NayrexFrameGlowBlue)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xE80A3687), Color(0xF0081F4C)))
+                )
+                .border(1.6.dp, NayrexCyanBright.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = currentType.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFD8ECFF),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (showPreTutorial) "SIAP MULAI!" else "TAHAP ${session.minigameIndex + 1}/$totalSteps",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (showPreTutorial) NayrexCtaGoldTop else Color(0xFF4ADE80),
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Progres:", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD8ECFF), fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .width(96.dp)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF1A3A6E))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(stepProgress.coerceAtLeast(0.12f))
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Brush.horizontalGradient(listOf(NayrexEmeraldLight, NayrexCyanBright)))
+                        )
+                    }
+                    Text(
+                        "${(stepProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+
+        // TOP-RIGHT: Frosty White-Blue Telemetry & Action Controls
         Column(
             modifier = Modifier.align(Alignment.TopEnd),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = NayrexDeepNavy, spotColor = NayrexDeepNavy)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(frostCardBrush)
+                    .border(1.4.dp, cardBorder, RoundedCornerShape(14.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.Payments, contentDescription = null, tint = NayrexEmerald, modifier = Modifier.size(15.dp))
+                        Text(formatRupiah(balance), style = MaterialTheme.typography.labelLarge, color = NayrexOsInk, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Text("•", color = NayrexOsInkMuted)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, tint = NayrexHeaderBlueStart, modifier = Modifier.size(15.dp))
+                        Text(timeFormatted, style = MaterialTheme.typography.labelLarge, color = NayrexOsInk, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    color = cardBg,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.border(1.dp, cardBorder, RoundedCornerShape(10.dp))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(formatRupiah(balance), style = MaterialTheme.typography.labelLarge, color = NayrexEmerald, fontWeight = FontWeight.ExtraBold)
-                        Text("•", color = NayrexTextMuted)
-                        Text(timeFormatted, style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
-                    }
-                }
-                WorkbenchMiniActionChip(icon = Icons.Default.Tune, label = "Jeda", tint = NayrexCyanBright, tag = "workbench_pause_button", onClick = onOpenPause)
+                WorkbenchMiniActionChip(icon = Icons.Default.Tune, label = "Jeda", tint = NayrexHeaderBlueStart, tag = "workbench_pause_button", onClick = onOpenPause)
                 WorkbenchMiniActionChip(icon = Icons.Default.PauseCircleOutline, label = "Tunda", tint = NayrexAmber, tag = "workbench_defer_button", onClick = onExitRepair)
-                WorkbenchMiniActionChip(icon = Icons.Default.HelpOutline, label = "Tips", tint = NayrexCyanBright, tag = "workbench_help_button") {
+                WorkbenchMiniActionChip(icon = Icons.Default.HelpOutline, label = "Tips", tint = NayrexHeaderBlueStart, tag = "workbench_help_button") {
                     showHelpStrip = !showHelpStrip
                 }
-                WorkbenchMiniActionChip(icon = Icons.Default.Refresh, label = "Ulangi", tint = NayrexTextPrimary, tag = "workbench_reset_button") {
+                WorkbenchMiniActionChip(icon = Icons.Default.Refresh, label = "Ulangi", tint = NayrexOsInk, tag = "workbench_reset_button") {
                     resetCounter++
                 }
             }
 
             if (showHelpStrip) {
                 Surface(
-                    color = cardBg,
-                    shape = RoundedCornerShape(10.dp),
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .widthIn(max = 360.dp)
-                        .border(1.dp, NayrexCyanBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .widthIn(max = 320.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(frostCardBrush)
+                        .border(1.5.dp, NayrexBlue.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                 ) {
                     Text(
                         text = "Tips: ${currentType.proTip}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = NayrexTextPrimary,
+                        color = NayrexOsInk,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
             }
         }
 
-        // BOTTOM-LEFT: 6 Interactive Technician Tools Dock synced with 3D Rigged Hands!
+        // BOTTOM-LEFT: Circular Glossy Blue Tool Buttons with Gold Active Ring (matching Minigame mockup)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .clip(RoundedCornerShape(16.dp))
-                .background(cardBg)
-                .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val tools = listOf(
                 Triple(WorkbenchTool.OBENG, Icons.Default.Build, NayrexCyanBright),
                 Triple(WorkbenchTool.CRIMPING, Icons.Default.Cable, NayrexBlue),
                 Triple(WorkbenchTool.SOLDER, Icons.Default.Whatshot, NayrexAmber),
-                Triple(WorkbenchTool.MULTIMETER, Icons.Default.Speed, NayrexEmerald),
+                Triple(WorkbenchTool.MULTIMETER, Icons.Default.Speed, NayrexEmeraldLight),
                 Triple(WorkbenchTool.CLEAVER, Icons.Default.ContentCut, Color(0xFF38BDF8)),
                 Triple(WorkbenchTool.BRUSH, Icons.Default.CleaningServices, Color(0xFFA78BFA))
             )
@@ -561,8 +650,9 @@ fun RepairMinigameOverlay(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .width(52.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .minimumInteractiveComponentSize()
+                                .width(56.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     onPlaySfx(SoundEffect.UI_CLICK)
                                     onUpdateRepairWork { it.copy(activeTool = tool) }
@@ -572,26 +662,48 @@ fun RepairMinigameOverlay(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(17.dp))
-                                    .background(if (isSelected) accent.copy(alpha = 0.28f) else NayrexNavySurface)
+                                    .size(40.dp)
+                                    .shadow(if (isSelected) 8.dp else 4.dp, CircleShape, ambientColor = if (isSelected) NayrexCtaGoldMid else NayrexDeepNavy, spotColor = if (isSelected) NayrexCtaGoldMid else NayrexDeepNavy)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) Brush.verticalGradient(listOf(NayrexHeaderBlueEnd, NayrexHeaderBlueStart))
+                                        else Brush.verticalGradient(listOf(Color(0xFF1D4589), NayrexDeepNavy))
+                                    )
                                     .border(
-                                        width = if (isSelected) 2.dp else 1.dp,
-                                        color = if (isSelected) accent else cardBorder,
-                                        shape = RoundedCornerShape(17.dp)
+                                        width = if (isSelected) 2.5.dp else 1.4.dp,
+                                        color = if (isSelected) NayrexCtaGoldTop else Color(0xFF66B5FF),
+                                        shape = CircleShape
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(icon, contentDescription = tool.label, tint = if (isSelected) accent else NayrexTextSecondary, modifier = Modifier.size(17.dp))
+                                Icon(
+                                    icon,
+                                    contentDescription = tool.label,
+                                    tint = if (isSelected) NayrexCtaGoldTop else accent,
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
-                            Text(tool.label.substringBefore("/"), style = MaterialTheme.typography.labelSmall, color = if (isSelected) accent else NayrexTextMuted, maxLines = 1)
+                            Surface(
+                                color = if (isSelected) NayrexCtaGoldTop else Color(0xD90B2352),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                Text(
+                                    tool.label.substringBefore("/"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelected) NayrexCtaGoldInk else Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // BOTTOM-RIGHT: Laci Part Live Stock Drawer
+        // BOTTOM-RIGHT: Laci Part Live Stock Drawer + Crisp White Kembali Pill
         Column(
             modifier = Modifier.align(Alignment.BottomEnd),
             horizontalAlignment = Alignment.End,
@@ -599,14 +711,17 @@ fun RepairMinigameOverlay(
         ) {
             if (showPartsDrawer) {
                 Surface(
-                    color = cardBg,
-                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .widthIn(min = 210.dp, max = 250.dp)
-                        .border(1.dp, NayrexCyanBright.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .shadow(8.dp, RoundedCornerShape(14.dp), ambientColor = NayrexDeepNavy, spotColor = NayrexDeepNavy)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(frostCardBrush)
+                        .border(1.5.dp, cardBorder, RoundedCornerShape(14.dp))
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("LACI PART KANTOR", style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.ExtraBold)
+                        Text("LACI PART KANTOR", style = MaterialTheme.typography.labelLarge, color = NayrexHeaderBlueStart, fontWeight = FontWeight.ExtraBold)
                         HorizontalDivider(color = cardBorder)
                         StockDrawerRow("Router WiFi", inventory.routers, job.requiredRouters)
                         StockDrawerRow("Kabel Fiber", inventory.fiberCables, job.requiredCables)
@@ -616,31 +731,73 @@ fun RepairMinigameOverlay(
                 }
             }
 
-            Surface(
-                color = if (showPartsDrawer) NayrexCyanBright else cardBg,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .border(1.2.dp, NayrexCyanBright.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                    .clickable { showPartsDrawer = !showPartsDrawer }
-                    .testTag("workbench_parts_drawer_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = NayrexDeepNavy, spotColor = NayrexDeepNavy)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (showPartsDrawer) Brush.verticalGradient(listOf(NayrexHeaderBlueEnd, NayrexHeaderBlueStart))
+                            else Brush.verticalGradient(listOf(Color(0xFF1A438A), NayrexDeepNavy))
+                        )
+                        .border(1.4.dp, if (showPartsDrawer) NayrexCtaGoldTop else NayrexCyanBright, RoundedCornerShape(14.dp))
+                        .clickable { showPartsDrawer = !showPartsDrawer }
+                        .testTag("workbench_parts_drawer_button")
                 ) {
-                    Icon(
-                        Icons.Default.Inventory2,
-                        contentDescription = "Laci Part",
-                        tint = if (showPartsDrawer) NayrexOnAccent else NayrexCyanBright,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        "Laci Part",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (showPartsDrawer) NayrexOnAccent else NayrexTextPrimary,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Inventory2,
+                            contentDescription = "Laci Part",
+                            tint = if (showPartsDrawer) NayrexCtaGoldTop else NayrexCyanBright,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            "Laci Part",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                // Crisp White "Kembali" pill button matching Minigame mockup
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = NayrexDeepNavy, spotColor = NayrexDeepNavy)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(frostCardBrush)
+                        .border(1.4.dp, cardBorder, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onExitRepair)
+                        .testTag("workbench_back_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = NayrexHeaderBlueStart,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            "Kembali",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = NayrexOsInk,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
             }
         }
@@ -649,8 +806,8 @@ fun RepairMinigameOverlay(
         StickyPaperCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth(0.54f)
-                .widthIn(min = 380.dp, max = 560.dp)
+                .fillMaxWidth(0.50f)
+                .widthIn(min = 340.dp, max = 520.dp)
         ) {
             Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 if (showPreTutorial) {
@@ -688,14 +845,11 @@ fun RepairMinigameOverlay(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Button(
+                            NayrexGoldButton(
+                                text = "Mulai Tahap",
                                 onClick = { showPreTutorial = false },
-                                colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("start_minigame_step_button")
-                            ) {
-                                Text("Mulai Tahap", fontWeight = FontWeight.ExtraBold)
-                            }
+                                modifier = Modifier.height(48.dp).testTag("start_minigame_step_button")
+                            )
                         }
                     }
                 } else {
@@ -761,9 +915,9 @@ fun RepairMinigameOverlay(
 @Composable
 private fun TicketMiniRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexOsInkMuted, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(6.dp))
-        Text(value, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.labelSmall, color = NayrexOsInk, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -776,20 +930,24 @@ private fun WorkbenchMiniActionChip(
     onClick: () -> Unit
 ) {
     Surface(
-        color = Color(0xEB141D2E),
+        color = Color.Transparent,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
-            .border(1.dp, Color(0xFF2D4163), RoundedCornerShape(10.dp))
+            .minimumInteractiveComponentSize()
+            .shadow(4.dp, RoundedCornerShape(10.dp), ambientColor = NayrexDeepNavy, spotColor = NayrexDeepNavy)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xF5F7FBFF), Color(0xEDE0ECFC))))
+            .border(1.2.dp, Color(0xFFB4D2F7), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexOsInk, fontWeight = FontWeight.ExtraBold)
         }
     }
 }

@@ -1,8 +1,10 @@
 package com.example.engine3d
 
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import com.example.model.*
+import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -32,6 +34,7 @@ class GlShaderProgram {
     val vpMatrix = FloatArray(16)
 
     val textures = TextureLibrary()
+    private val glbTexHandles = HashMap<String, Int>()
 
     private val vertexShader = """
         uniform mat4 uMVP;
@@ -155,6 +158,10 @@ class GlShaderProgram {
         MeshLibrary.meshPalmAnatomical
         MeshLibrary.meshFingerPhalanx
         Asset3dManager.prewarmAll()
+        try {
+            if (GlbAssetRegistry.isInitialized()) GlbAssetRegistry.prewarmCoreModels()
+        } catch (_: Throwable) {
+        }
         textures.initAll(hiResScale)
     }
 
@@ -221,9 +228,321 @@ class GlShaderProgram {
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount)
     }
+
+    private fun getOrUploadGlbTexture(image: GlbImageAsset): Int {
+        glbTexHandles[image.idKey]?.let { if (it != 0) return it }
+        val bmp = image.bitmap ?: return 0
+        val arr = IntArray(1)
+        GLES20.glGenTextures(1, arr, 0)
+        val handle = arr[0]
+        if (handle != 0) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, handle)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            glbTexHandles[image.idKey] = handle
+        }
+        return handle
+    }
+
+    private val tmpJointWorld = FloatArray(16)
+    private val tmpFinalModel = FloatArray(16)
+
+    fun drawGlbModel(
+        model: GlbModelData,
+        tx: Float, ty: Float, tz: Float,
+        sx: Float, sy: Float = sx, sz: Float = sx,
+        rotY: Float = 0f,
+        rotX: Float = 0f,
+        rotZ: Float = 0f,
+        tintR: Float = 1f, tintG: Float = 1f, tintB: Float = 1f, tintA: Float = 1f,
+        emissiveBoost: Float = 0f,
+        preMatrix: FloatArray? = null,
+        fallbackTex: TexId = TexId.NONE
+    ) {
+        if (program == 0 || model.subMeshes.isEmpty()) return
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, tx, ty, tz)
+        if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, rotY, 0f, 1f, 0f)
+        if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, rotX, 1f, 0f, 0f)
+        if (rotZ != 0f) Matrix.rotateM(modelMatrix, 0, rotZ, 0f, 0f, 1f)
+        if (preMatrix != null) {
+            Matrix.multiplyMM(tmpFinalModel, 0, modelMatrix, 0, preMatrix, 0)
+            System.arraycopy(tmpFinalModel, 0, modelMatrix, 0, 16)
+        }
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(uMvpHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(uModelHandle, 1, false, modelMatrix, 0)
+
+        for (sm in model.subMeshes) {
+            if (sm.vertexCount <= 0) continue
+            val m = sm.material
+            val r = (m.baseColor[0] * tintR).coerceIn(0f, 1f)
+            val g = (m.baseColor[1] * tintG).coerceIn(0f, 1f)
+            val b = (m.baseColor[2] * tintB).coerceIn(0f, 1f)
+            val a = (m.baseColor[3] * tintA).coerceIn(0f, 1f)
+            val em = (maxOf(m.emissive[0], m.emissive[1], m.emissive[2]) + emissiveBoost).coerceIn(0f, 1f)
+
+            GLES20.glUniform4f(uColorHandle, r, g, b, a)
+            GLES20.glUniform1f(uEmissiveHandle, em)
+            GLES20.glUniform1f(uRoughnessHandle, m.roughness.coerceIn(0.06f, 0.98f))
+            GLES20.glUniform1f(uMetallicHandle, m.metallic.coerceIn(0f, 1f))
+
+            val imgAsset = model.images.getOrNull(m.baseColorImageIndex)
+            val texHandle = if (imgAsset?.bitmap != null) getOrUploadGlbTexture(imgAsset) else 0
+            if (texHandle != 0) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texHandle)
+                GLES20.glUniform1i(uTexSamplerHandle, 0)
+                GLES20.glUniform1f(uUseTexHandle, 1f)
+                GLES20.glUniform2f(uTexTileHandle, 1f, 1f)
+            } else if (fallbackTex != TexId.NONE) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.getHandle(fallbackTex))
+                GLES20.glUniform1i(uTexSamplerHandle, 0)
+                GLES20.glUniform1f(uUseTexHandle, 1f)
+                GLES20.glUniform2f(uTexTileHandle, 1f, 1f)
+            } else {
+                GLES20.glUniform1f(uUseTexHandle, 0f)
+                GLES20.glUniform2f(uTexTileHandle, 1f, 1f)
+            }
+
+            if (m.doubleSided) GLES20.glDisable(GLES20.GL_CULL_FACE) else GLES20.glDisable(GLES20.GL_CULL_FACE)
+
+            val buf = sm.interleavedBuffer
+            buf.position(0)
+            GLES20.glEnableVertexAttribArray(aPosHandle)
+            GLES20.glVertexAttribPointer(aPosHandle, 3, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+            buf.position(3)
+            GLES20.glEnableVertexAttribArray(aNormalHandle)
+            GLES20.glVertexAttribPointer(aNormalHandle, 3, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+            buf.position(6)
+            GLES20.glEnableVertexAttribArray(aTexCoordHandle)
+            GLES20.glVertexAttribPointer(aTexCoordHandle, 2, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sm.vertexCount)
+        }
+    }
+
+    fun drawSkinnedGlbCharacter(
+        sorted: GlbAnimator.SortedCharacterGeometry,
+        buf: FloatBuffer,
+        tx: Float, ty: Float, tz: Float,
+        scale: Float,
+        rotY: Float,
+        matInstance: CharacterMaterialInstance
+    ) {
+        if (program == 0 || sorted.vertexCount <= 0) return
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, tx, ty, tz)
+        if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, rotY, 0f, 1f, 0f)
+        Matrix.scaleM(modelMatrix, 0, scale, scale, scale)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(uMvpHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(uModelHandle, 1, false, modelMatrix, 0)
+        GLES20.glUniform1f(uEmissiveHandle, 0f)
+        GLES20.glUniform1f(uMetallicHandle, 0.04f)
+        GLES20.glUniform1f(uUseTexHandle, 0f)
+        GLES20.glUniform2f(uTexTileHandle, 1f, 1f)
+
+        buf.position(0)
+        GLES20.glEnableVertexAttribArray(aPosHandle)
+        GLES20.glVertexAttribPointer(aPosHandle, 3, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+        buf.position(3)
+        GLES20.glEnableVertexAttribArray(aNormalHandle)
+        GLES20.glVertexAttribPointer(aNormalHandle, 3, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+        buf.position(6)
+        GLES20.glEnableVertexAttribArray(aTexCoordHandle)
+        GLES20.glVertexAttribPointer(aTexCoordHandle, 2, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+        for (slice in sorted.slices) {
+            val col = matInstance.colorFor(slice.zone)
+            val rough = matInstance.roughnessFor(slice.zone)
+            GLES20.glUniform4f(uColorHandle, col.first, col.second, col.third, 1f)
+            GLES20.glUniform1f(uRoughnessHandle, rough)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, slice.startVertex, slice.vertexCount)
+        }
+    }
+
+    fun drawSkinnedGlbHand(
+        subMesh: GlbSubMesh,
+        buf: FloatBuffer,
+        tx: Float, ty: Float, tz: Float,
+        sx: Float, sy: Float = sx, sz: Float = sx,
+        rotY: Float = 0f,
+        rotX: Float = 0f,
+        rotZ: Float = 0f,
+        skinR: Float = 0.90f, skinG: Float = 0.73f, skinB: Float = 0.59f
+    ) {
+        if (program == 0 || subMesh.vertexCount <= 0) return
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, tx, ty, tz)
+        if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, rotY, 0f, 1f, 0f)
+        if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, rotX, 1f, 0f, 0f)
+        if (rotZ != 0f) Matrix.rotateM(modelMatrix, 0, rotZ, 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(uMvpHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(uModelHandle, 1, false, modelMatrix, 0)
+        GLES20.glUniform4f(uColorHandle, skinR, skinG, skinB, 1f)
+        GLES20.glUniform1f(uEmissiveHandle, 0f)
+        GLES20.glUniform1f(uRoughnessHandle, 0.58f)
+        GLES20.glUniform1f(uMetallicHandle, 0.02f)
+        GLES20.glUniform1f(uUseTexHandle, 0f)
+
+        buf.position(0)
+        GLES20.glEnableVertexAttribArray(aPosHandle)
+        GLES20.glVertexAttribPointer(aPosHandle, 3, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+        buf.position(3)
+        GLES20.glEnableVertexAttribArray(aNormalHandle)
+        GLES20.glVertexAttribPointer(aNormalHandle, 3, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+        buf.position(6)
+        GLES20.glEnableVertexAttribArray(aTexCoordHandle)
+        GLES20.glVertexAttribPointer(aTexCoordHandle, 2, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, subMesh.vertexCount)
+    }
 }
 
 object Model3dDrawer {
+
+    private val handScratch = GlbAnimator.SkinnedPoseScratch(maxNodes = 40, maxVerts = 2048, maxJoints = 32)
+    private val extCharScratch = GlbAnimator.SkinnedPoseScratch(maxNodes = 64, maxVerts = 2048, maxJoints = 64)
+    private val fanBladeMatrix = FloatArray(16)
+    private val rightHandPreMatrix = FloatArray(16)
+    private val rightHandArmMatrix = FloatArray(16)
+
+    private fun drawKipasAngin3D(
+        shader: GlShaderProgram,
+        x: Float,
+        y: Float,
+        z: Float,
+        rotY: Float,
+        targetHeight: Float = 1.12f,
+        animTime: Float = 0f
+    ) {
+        val fanBody = GlbAssetRegistry.getFanBodyModel()
+        if (fanBody != null) {
+            val fs = targetHeight / fanBody.sizeY
+            val facingYaw = rotY + 90f // kipas_angin.glb faces -X in rest space
+            shader.drawGlbModel(fanBody, x, y, z, fs, fs, fs, rotY = facingYaw)
+            val fanBlades = GlbAssetRegistry.getFanBladesModel()
+            if (fanBlades != null) {
+                // Scale inside preMatrix BEFORE translations because drawGlbModel applies sx,sy,sz after preMatrix
+                val fanSpin = (animTime * 680f) % 360f
+                Matrix.setIdentityM(fanBladeMatrix, 0)
+                Matrix.scaleM(fanBladeMatrix, 0, fs, fs, fs)
+                Matrix.translateM(fanBladeMatrix, 0, 0f, 9.420f, 0f)
+                Matrix.rotateM(fanBladeMatrix, 0, fanSpin, 1f, 0f, 0f)
+                Matrix.translateM(fanBladeMatrix, 0, 0f, -10.4484f, 0.04379f)
+                shader.drawGlbModel(fanBlades, x, y, z, 1f, 1f, 1f, rotY = facingYaw, preMatrix = fanBladeMatrix)
+            }
+            val radY = Math.toRadians(rotY.toDouble()).toFloat()
+            val ledX = x + sin(radY) * 0.055f
+            val ledZ = z + cos(radY) * 0.055f
+            val pulse = 0.72f + 0.25f * sin(animTime * 4.5f)
+            shader.drawMesh(MeshLibrary.unitSphere, ledX, y + targetHeight * 0.46f, ledZ, 0.032f, 0.032f, 0.032f, 0f, 0.12f, 0.96f, 0.44f, emissive = pulse)
+        } else {
+            shader.drawMesh(MeshLibrary.unitCylinder, x, y + 0.05f, z, 0.42f, 0.08f, 0.42f, 0f, 0.84f, 0.86f, 0.90f, tex = TexId.BRUSHED_METAL)
+            shader.drawMesh(MeshLibrary.unitCylinder, x, y + 0.65f, z, 0.08f, 1.15f, 0.08f, 0f, 0.80f, 0.84f, 0.88f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+            val fanSpin = (animTime * 540f) % 360f
+            shader.drawMesh(MeshLibrary.unitCylinder, x, y + 1.32f, z + 0.04f, 0.48f, 0.48f, 0.14f, rotY + fanSpin, 0.42f, 0.76f, 0.94f)
+        }
+    }
+
+    private fun drawWallClock3D(
+        shader: GlShaderProgram,
+        x: Float,
+        y: Float,
+        z: Float,
+        rotY: Float,
+        diameter: Float,
+        minuteOfDay: Int,
+        animTime: Float
+    ) {
+        val glbClock = GlbAssetRegistry.getWallClockBodyModel()
+        if (glbClock != null) {
+            val cs = diameter / glbClock.sizeX
+            shader.drawGlbModel(glbClock, x, y, z, cs, cs, cs, rotY = rotY, rotX = 90f)
+        } else {
+            shader.drawMesh(MeshLibrary.unitCylinder, x, y, z, diameter, 0.05f, diameter, rotY, 0.95f, 0.96f, 0.98f, rotX = 90f, roughness = 0.35f)
+        }
+
+        val radY = Math.toRadians(rotY.toDouble()).toFloat()
+        val cosY = cos(radY)
+        val sinY = sin(radY)
+
+        fun drawClockHand(angleDeg: Float, length: Float, thickness: Float, frontOffset: Float, r: Float, g: Float, b: Float) {
+            val aRad = Math.toRadians(angleDeg.toDouble()).toFloat()
+            val hx = -sin(aRad) * (length * 0.40f)
+            val hy = cos(aRad) * (length * 0.40f)
+            val wx = x + hx * cosY + frontOffset * sinY
+            val wz = z - hx * sinY + frontOffset * cosY
+            shader.drawMesh(MeshLibrary.unitCube, wx, y + hy, wz, thickness, length, 0.008f, rotY, r, g, b, rotZ = angleDeg)
+        }
+
+        val hourAngle = -(((minuteOfDay.coerceAtLeast(0)) % 720) / 720f) * 360f
+        val minuteAngle = -(((minuteOfDay.coerceAtLeast(0)) % 60) / 60f) * 360f
+        val secondAngle = -((animTime * 60f) % 360f)
+        val scaleRatio = diameter / 0.48f
+        drawClockHand(hourAngle, 0.13f * scaleRatio, 0.018f * scaleRatio, 0.016f * scaleRatio, 0.08f, 0.09f, 0.11f)
+        drawClockHand(minuteAngle, 0.18f * scaleRatio, 0.013f * scaleRatio, 0.020f * scaleRatio, 0.08f, 0.09f, 0.11f)
+        drawClockHand(secondAngle, 0.19f * scaleRatio, 0.008f * scaleRatio, 0.024f * scaleRatio, 0.85f, 0.12f, 0.12f)
+    }
+
+    fun drawGlbCharacter3D(
+        shader: GlShaderProgram,
+        x: Float,
+        y: Float,
+        z: Float,
+        yaw: Float,
+        animTime: Float,
+        walkBlend: Float,
+        pose: String = "idle",
+        matInstance: CharacterMaterialInstance = CharacterMaterialInstance(),
+        scale: Float = 0.52f,
+        isSpeaking: Boolean = false,
+        scratch: GlbAnimator.SkinnedPoseScratch = extCharScratch
+    ): Boolean {
+        val charModel = GlbAssetRegistry.getCharacterModel() ?: return false
+        val idleModel = GlbAssetRegistry.getIdleAnimModel()
+        val walkModel = GlbAssetRegistry.getWalkAnimModel()
+        val sorted = GlbAnimator.evaluateAndSkinCharacter(
+            charModel = charModel,
+            idleClip = idleModel?.findAnimation("Idle"),
+            walkClip = walkModel?.findAnimation("Walk"),
+            idleSourceNodes = idleModel?.nodes,
+            walkSourceNodes = walkModel?.nodes,
+            animTimeSec = animTime,
+            walkSpeedFactor = walkBlend,
+            pose = pose,
+            isSpeaking = isSpeaking,
+            scratch = scratch
+        ) ?: return false
+        shader.drawSkinnedGlbCharacter(
+            sorted = sorted,
+            buf = scratch.outBuffer,
+            tx = x,
+            ty = y,
+            tz = z,
+            scale = scale,
+            rotY = yaw,
+            matInstance = matInstance
+        )
+        return true
+    }
 
     fun drawOfficeRoom3D(
         shader: GlShaderProgram,
@@ -232,7 +551,10 @@ object Model3dDrawer {
         includeSidewalk: Boolean = true,
         doorOpenAngle: Float = 0f,
         animTime: Float = 0f,
-        weather: WeatherType = WeatherType.SUNNY
+        weather: WeatherType = WeatherType.SUNNY,
+        minuteOfDay: Int = 540,
+        bannerInstalled: Boolean = false,
+        waitingRoutersCount: Int = 0
     ) {
         val hw = level.halfWidth
         val hd = level.halfDepth
@@ -243,18 +565,47 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitBeveledBox, 0f, -0.22f, 0f, w + 0.36f, 0.44f, d + 0.36f, 0f, 0.18f, 0.22f, 0.30f, tex = TexId.BRUSHED_METAL, roughness = 0.42f, metallic = 0.65f)
         shader.drawMesh(MeshLibrary.unitCube, 0f, -0.02f, 0f, w, 0.06f, d, 0f, 0.85f, 0.86f, 0.85f, tex = TexId.FLOOR_TILE, tileU = w * 0.65f, tileV = d * 0.65f, roughness = 0.50f)
 
-        // 2. Sidewalk outside Entrance + Rain Puddles + Doormat
+        // Subtle dynamic indoor overhead light pools reacting to dusk/night/rainy weather
+        val hourF = minuteOfDay / 60f
+        val nightBoost = if (hourF >= 17.5f || hourF < 6.5f) 0.20f else if (weather.rainIntensity > 0.3f) 0.14f else 0.06f
+        shader.drawMesh(MeshLibrary.unitCylinder, -1.35f, 0.012f, 0.8f, 3.2f, 0.008f, 2.8f, 0f, 0.96f, 0.98f, 1.0f, nightBoost, nightBoost * 0.8f)
+        shader.drawMesh(MeshLibrary.unitCylinder, 2.15f, 0.012f, -0.6f, 2.8f, 0.008f, 2.6f, 0f, 1.0f, 0.95f, 0.82f, nightBoost, nightBoost * 0.9f)
+
+        // 2. Sidewalk outside Entrance + Rain Puddles + Doormat + Optional Fixed-Price Event Banner
         if (includeSidewalk) {
             shader.drawMesh(MeshLibrary.unitBeveledBox, -hw - 0.95f, -0.14f, 0.2f, 1.75f, 0.28f, 4.0f, 0f, 0.68f, 0.70f, 0.72f, tex = TexId.FLOOR_TILE, tileU = 1.5f, tileV = 3f, roughness = 0.68f)
             shader.drawMesh(MeshLibrary.unitCube, -hw - 1.38f, 0.01f, 0.2f, 0.24f, 0.02f, 3.8f, 0f, 0.92f, 0.78f, 0.20f, roughness = 0.75f)
             // Exterior Nayrex WiFi Totem / Pole + Cardboard delivery stack outside door
             shader.drawMesh(MeshLibrary.unitCylinder, -hw - 1.40f, 0.88f, -1.25f, 0.10f, 1.75f, 0.10f, 0f, 0.84f, 0.88f, 0.92f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
             shader.drawMesh(MeshLibrary.unitBeveledBox, -hw - 1.40f, 1.72f, -1.25f, 0.12f, 0.44f, 0.62f, 0f, 0.08f, 0.68f, 0.96f, 1f, 0.35f, tex = TexId.DECALS_ISP)
+            if (bannerInstalled) {
+                val bx = -hw - 1.28f
+                val bz = 1.48f
+                shader.drawMesh(MeshLibrary.unitCylinder, bx, 0.56f, bz - 0.42f, 0.05f, 1.12f, 0.05f, 0f, 0.86f, 0.88f, 0.92f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                shader.drawMesh(MeshLibrary.unitCylinder, bx, 0.56f, bz + 0.42f, 0.05f, 1.12f, 0.05f, 0f, 0.86f, 0.88f, 0.92f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, bx, 0.76f, bz, 0.08f, 0.68f, 0.92f, 0f, 0.06f, 0.58f, 0.94f, 1f, 0.25f, tex = TexId.DECALS_ISP)
+                shader.drawMesh(MeshLibrary.unitCube, bx - 0.045f, 0.96f, bz, 0.02f, 0.14f, 0.80f, 0f, 0.98f, 0.80f, 0.18f, 1f, 0.35f)
+            }
             if (weather.rainIntensity > 0.3f) {
-                // Wet specular puddle on sidewalk
                 shader.drawMesh(MeshLibrary.unitCylinder, -hw - 0.85f, 0.015f, -0.45f, 0.85f, 0.012f, 0.65f, 0f, 0.42f, 0.56f, 0.72f, 0.72f, roughness = 0.06f, metallic = 0.35f)
             }
             shader.drawMesh(MeshLibrary.unitBeveledBox, -hw + 0.55f, 0.015f, 0.2f, 0.75f, 0.02f, 1.05f, 0f, 0.66f, 0.24f, 0.22f, tex = TexId.FABRIC_WEAVE, tileU = 2f, tileV = 2f, roughness = 0.88f)
+        }
+        // Customer DITINGGAL (dropped-off) routers stacked neatly beside workbench rack
+        if (waitingRoutersCount > 0) {
+            val dropRouter = GlbAssetRegistry.getRouterClosedModel()
+            val showCount = waitingRoutersCount.coerceAtMost(4)
+            for (rIdx in 0 until showCount) {
+                val rx = 1.52f + (rIdx % 2) * 0.38f
+                val rz = -hd + 1.08f + (rIdx / 2) * 0.28f
+                if (dropRouter != null) {
+                    val rs = 0.30f / dropRouter.sizeX
+                    shader.drawGlbModel(dropRouter, rx, 0.02f, rz, rs, rs, rs, rotY = 180f + rIdx * 12f)
+                } else {
+                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, rx, 0.07f, rz, 0.28f, 0.08f, 0.20f, 0f, 0.16f, 0.22f, 0.30f, tex = TexId.PLASTIC_ROUGH)
+                }
+                shader.drawMesh(MeshLibrary.unitSphere, rx, 0.11f, rz + 0.08f, 0.03f, 0.03f, 0.03f, 0f, 0.98f, 0.78f, 0.18f, emissive = 0.65f)
+            }
         }
 
         // 3. Indonesian Local ISP Workshop Clutter: Tangled Rubber Floor Cables, Fiber Reels & Cardboard Router Boxes
@@ -264,12 +615,33 @@ object Model3dDrawer {
         // Black & Yellow fiber coil spools near bench
         shader.drawMesh(MeshLibrary.unitTorus, hw - 0.75f, 0.06f, -hd + 2.45f, 0.46f, 0.18f, 0.46f, 0f, 0.14f, 0.16f, 0.20f, tex = TexId.RUBBER_CABLE, roughness = 0.82f)
         shader.drawMesh(MeshLibrary.unitTorus, hw - 0.75f, 0.14f, -hd + 2.45f, 0.42f, 0.16f, 0.42f, 18f, 0.92f, 0.76f, 0.16f, tex = TexId.RUBBER_CABLE, roughness = 0.80f)
-        // Stacked Router/ONT Cardboard Boxes next to supply rack & trash bin
-        shader.drawMesh(MeshLibrary.unitBeveledBox, hw - 0.55f, 0.22f, 1.45f, 0.56f, 0.42f, 0.46f, 8f, 0.96f, 0.96f, 0.96f, tex = TexId.CARDBOARD_BOX, roughness = 0.86f)
-        shader.drawMesh(MeshLibrary.unitBeveledBox, hw - 0.52f, 0.58f, 1.48f, 0.44f, 0.30f, 0.38f, -14f, 0.98f, 0.98f, 0.98f, tex = TexId.CARDBOARD_BOX, roughness = 0.86f)
+        // Stacked Router/ONT Cardboard Boxes (free_pack_-_boxes.glb) clamped cleanly to realistic workshop scale
+        val box0 = GlbAssetRegistry.getBoxModel(0)
+        val box1 = GlbAssetRegistry.getBoxModel(2)
+        val bottomBoxTopY: Float
+        if (box0 != null) {
+            val s0 = fitGlbBoxScale(box0, 0.56f, 0.42f, 0.46f)
+            shader.drawGlbModel(box0, hw - 0.55f, 0.01f, 1.45f, s0, s0, s0, rotY = 8f)
+            bottomBoxTopY = 0.01f + box0.sizeY * s0
+        } else {
+            shader.drawMesh(MeshLibrary.unitBeveledBox, hw - 0.55f, 0.22f, 1.45f, 0.56f, 0.42f, 0.46f, 8f, 0.96f, 0.96f, 0.96f, tex = TexId.CARDBOARD_BOX, roughness = 0.86f)
+            bottomBoxTopY = 0.43f
+        }
+        if (box1 != null) {
+            val s1 = fitGlbBoxScale(box1, 0.44f, 0.32f, 0.38f)
+            shader.drawGlbModel(box1, hw - 0.52f, bottomBoxTopY, 1.48f, s1, s1, s1, rotY = -14f)
+        } else {
+            shader.drawMesh(MeshLibrary.unitBeveledBox, hw - 0.52f, 0.58f, 1.48f, 0.44f, 0.30f, 0.38f, -14f, 0.98f, 0.98f, 0.98f, tex = TexId.CARDBOARD_BOX, roughness = 0.86f)
+        }
         // Green Workshop Trash Bin (Tong Sampah Kabel)
         shader.drawMesh(MeshLibrary.unitCylinder, hw - 1.25f, 0.28f, 1.60f, 0.36f, 0.54f, 0.36f, 0f, 0.14f, 0.62f, 0.32f, tex = TexId.PLASTIC_ROUGH, roughness = 0.72f)
         shader.drawMesh(MeshLibrary.unitBeveledBox, hw - 1.25f, 0.56f, 1.60f, 0.38f, 0.05f, 0.38f, 0f, 0.10f, 0.44f, 0.22f, tex = TexId.PLASTIC_ROUGH)
+        // Water Dispenser with 19L Galon placed neatly between SUPPLY_RACK (x=0.2) and REPAIR_BENCH (x=2.2)
+        val dispenser = GlbAssetRegistry.getWaterDispenserModel()
+        if (dispenser != null) {
+            val ws = 1.22f / dispenser.sizeY
+            shader.drawGlbModel(dispenser, 1.10f, 0.01f, -hd + 0.44f, ws, ws, ws, rotY = 0f)
+        }
 
         val wallR = when (wallAccentIndex % 3) { 1 -> 0.88f; 2 -> 0.54f; else -> 0.74f }
         val wallG = when (wallAccentIndex % 3) { 1 -> 0.85f; 2 -> 0.66f; else -> 0.77f }
@@ -333,14 +705,19 @@ object Model3dDrawer {
         // 6. Wall Details: AC Unit, Whiteboard Schedule, Analog Clock, ISP Posters, Tool Pegboard, Spinning Ceiling Fan
         // AC Unit
         shader.drawMesh(MeshLibrary.unitBeveledBox, -hw + 1.4f, 2.52f, -hd + 0.18f, 1.18f, 0.28f, 0.24f, 0f, 0.94f, 0.95f, 0.96f, tex = TexId.PLASTIC_ROUGH, roughness = 0.42f)
-        // Whiteboard / Tech Shift Schedule
-        shader.drawMesh(MeshLibrary.unitBeveledBox, -1.1f, 1.85f, -hd + 0.12f, 1.65f, 0.92f, 0.06f, 0f, 0.92f, 0.94f, 0.96f, tex = TexId.DECALS_ISP, roughness = 0.35f)
+        // Corkboard / Tech Shift Schedule (corkboard.glb)
+        val corkboard = GlbAssetRegistry.getCorkboardModel()
+        if (corkboard != null) {
+            val cs = fitGlbBoxScale(corkboard, 1.54f, 0.86f, 0.10f)
+            shader.drawGlbModel(corkboard, -1.1f, 1.42f, -hd + 0.13f, cs, cs, cs, rotY = 0f)
+        } else {
+            shader.drawMesh(MeshLibrary.unitBeveledBox, -1.1f, 1.85f, -hd + 0.12f, 1.65f, 0.92f, 0.06f, 0f, 0.92f, 0.94f, 0.96f, tex = TexId.DECALS_ISP, roughness = 0.35f)
+        }
         // ISP Promotional Posters & Fiber Certificate on Brick Wall
         shader.drawMesh(MeshLibrary.unitCube, 1.25f, 2.10f, -hd + 0.11f, 0.64f, 0.82f, 0.03f, 0f, 0.96f, 0.96f, 0.96f, tex = TexId.WORKSHOP_POSTER, roughness = 0.5f)
         shader.drawMesh(MeshLibrary.unitCube, 2.05f, 2.12f, -hd + 0.11f, 0.62f, 0.46f, 0.03f, 0f, 0.96f, 0.96f, 0.96f, tex = TexId.CERTIFICATE_WALL, roughness = 0.45f)
-        // Analog Wall Clock with moving hand
-        shader.drawMesh(MeshLibrary.unitCylinder, hw - 0.55f, 2.36f, -hd + 0.12f, 0.42f, 0.05f, 0.42f, 0f, 0.95f, 0.96f, 0.98f, rotX = 90f, roughness = 0.35f)
-        shader.drawMesh(MeshLibrary.unitCube, hw - 0.55f, 2.36f, -hd + 0.16f, 0.03f, 0.15f, 0.02f, 0f, 0.12f, 0.14f, 0.18f, rotZ = (animTime * 24f) % 360f)
+        // Classic Analog Wall Clock synced to in-game time (classic_wallschool_clock_black_and_white..glb)
+        drawWallClock3D(shader, hw - 0.55f, 2.36f, -hd + 0.12f, 0f, 0.48f, minuteOfDay, animTime)
 
         // Workshop Pegboard + Hanging Pliers/Screwdrivers/Fiber Patchcords
         shader.drawMesh(MeshLibrary.unitBeveledBox, hw - 1.65f, 1.72f, -hd + 0.13f, 1.85f, 0.88f, 0.06f, 0f, 0.88f, 0.90f, 0.88f, tex = TexId.PLASTIC_ROUGH, roughness = 0.65f)
@@ -349,11 +726,8 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitTorus, hw - 1.35f, 1.76f, -hd + 0.18f, 0.34f, 0.08f, 0.34f, 0f, 0.96f, 0.80f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
         shader.drawMesh(MeshLibrary.unitTorus, hw - 0.95f, 1.76f, -hd + 0.18f, 0.34f, 0.08f, 0.34f, 0f, 0.10f, 0.82f, 0.44f, rotX = 90f, tex = TexId.RUBBER_CABLE)
 
-        // Spinning Workshop Wall Fan near Service Bench
-        val fanSpin = (animTime * 340f) % 360f
-        shader.drawMesh(MeshLibrary.unitCylinder, hw - 0.25f, 2.05f, -hd + 0.28f, 0.12f, 0.12f, 0.20f, 0f, 0.22f, 0.26f, 0.32f, tex = TexId.BRUSHED_METAL)
-        shader.drawMesh(MeshLibrary.unitCube, hw - 0.25f, 2.05f, -hd + 0.38f, 0.48f, 0.08f, 0.03f, 0f, 0.24f, 0.72f, 0.96f, rotZ = fanSpin)
-        shader.drawMesh(MeshLibrary.unitCube, hw - 0.25f, 2.05f, -hd + 0.38f, 0.48f, 0.08f, 0.03f, 0f, 0.24f, 0.72f, 0.96f, rotZ = fanSpin + 90f)
+        // Standing Kipas Angin near Service Bench (kipas_angin.glb)
+        drawKipasAngin3D(shader, hw - 0.38f, 0.01f, -hd + 0.52f, rotY = -35f, targetHeight = 1.12f, animTime = animTime)
 
         if (level.level >= 4) {
             shader.drawMesh(MeshLibrary.unitCube, hw - 2.6f, 1.35f, -hd + 2.2f, 0.08f, 2.7f, 3.6f, 0f, 0.32f, 0.78f, 0.96f, 0.35f, 0.15f)
@@ -375,7 +749,9 @@ object Model3dDrawer {
         drawShadow: Boolean = true,
         graphicsQuality: Int = 2,
         camX: Float = 14.5f,
-        camZ: Float = 14.5f
+        camZ: Float = 14.5f,
+        minuteOfDay: Int = 540,
+        waitingSeatLevel: Int = 1
     ) {
         val lod = Asset3dManager.computeLod(graphicsQuality, x, z, camX, camZ)
         if (drawShadow) {
@@ -391,17 +767,34 @@ object Model3dDrawer {
             FurnitureType.PC_DESK, FurnitureType.TECH_DESK, FurnitureType.MANAGER_DESK -> {
                 val isManager = type == FurnitureType.MANAGER_DESK
                 val tier = if (type == FurnitureType.PC_DESK) pcTier.coerceIn(1, 3) else 1
-                val woodR = if (isManager) 0.58f else 0.82f
-                val woodG = if (isManager) 0.40f else 0.68f
-                val woodB = if (isManager) 0.28f else 0.50f
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.74f, z, type.width, 0.08f, type.depth, rot, woodR, woodG, woodB, tex = TexId.WOOD_WARM, tileU = 2f, tileV = 1f, roughness = 0.55f)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x - type.width * 0.42f, 0.36f, z, 0.08f, 0.72f, type.depth * 0.85f, rot, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x + type.width * 0.42f, 0.36f, z, 0.08f, 0.72f, type.depth * 0.85f, rot, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                val glbDesk = GlbAssetRegistry.getOfficeProp(if (isManager) "Cube.020" else "Cube.016")
+                val deskTopY: Float
+                if (glbDesk != null) {
+                    val sx = type.width / glbDesk.sizeX
+                    val sy = 0.76f / glbDesk.sizeY
+                    val sz = type.depth / glbDesk.sizeZ
+                    shader.drawGlbModel(glbDesk, x, 0f, z, sx, sy, sz, rotY = rot)
+                    deskTopY = 0.76f
+                } else {
+                    val woodR = if (isManager) 0.58f else 0.82f
+                    val woodG = if (isManager) 0.40f else 0.68f
+                    val woodB = if (isManager) 0.28f else 0.50f
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.74f, z, type.width, 0.08f, type.depth, rot, woodR, woodG, woodB, tex = TexId.WOOD_WARM, tileU = 2f, tileV = 1f, roughness = 0.55f)
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x - type.width * 0.42f, 0.36f, z, 0.08f, 0.72f, type.depth * 0.85f, rot, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x + type.width * 0.42f, 0.36f, z, 0.08f, 0.72f, type.depth * 0.85f, rot, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                    deskTopY = 0.78f
+                }
 
                 if (tier == 1) {
-                    shader.drawMesh(MeshLibrary.unitCylinder, x, 0.82f, z - 0.14f, 0.18f, 0.08f, 0.16f, rot, 0.2f, 0.22f, 0.28f)
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.04f, z - 0.14f, 0.62f, 0.40f, 0.05f, rot, 0.12f, 0.15f, 0.20f)
-                    shader.drawMesh(MeshLibrary.unitCube, x, 1.04f, z - 0.105f, 0.56f, 0.32f, 0.02f, rot, 0.92f, 0.96f, 1.0f, 1f, 0.52f, tex = TexId.SCREEN_GLOW)
+                    val glbPc = GlbAssetRegistry.getOfficeProp("Cube.007")
+                    if (glbPc != null) {
+                        val ps = 0.58f / glbPc.sizeX
+                        shader.drawGlbModel(glbPc, x, deskTopY, z - 0.06f, ps, ps, ps, rotY = rot)
+                    } else {
+                        shader.drawMesh(MeshLibrary.unitCylinder, x, 0.82f, z - 0.14f, 0.18f, 0.08f, 0.16f, rot, 0.2f, 0.22f, 0.28f)
+                        shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.04f, z - 0.14f, 0.62f, 0.40f, 0.05f, rot, 0.12f, 0.15f, 0.20f)
+                        shader.drawMesh(MeshLibrary.unitCube, x, 1.04f, z - 0.105f, 0.56f, 0.32f, 0.02f, rot, 0.92f, 0.96f, 1.0f, 1f, 0.52f, tex = TexId.SCREEN_GLOW)
+                    }
                 } else if (tier == 2) {
                     shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.24f, 1.05f, z - 0.14f, 0.52f, 0.36f, 0.05f, rot + 8f, 0.12f, 0.15f, 0.20f)
                     shader.drawMesh(MeshLibrary.unitCube, x - 0.24f, 1.05f, z - 0.105f, 0.46f, 0.30f, 0.02f, rot + 8f, 0.90f, 0.96f, 1.0f, 1f, 0.55f, tex = TexId.SCREEN_GLOW)
@@ -411,34 +804,67 @@ object Model3dDrawer {
                     shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.07f, z - 0.14f, 1.05f, 0.42f, 0.06f, rot, 0.10f, 0.14f, 0.20f)
                     shader.drawMesh(MeshLibrary.unitCube, x, 1.07f, z - 0.10f, 0.96f, 0.34f, 0.02f, rot, 0.94f, 0.98f, 1.0f, 1f, 0.65f, tex = TexId.SCREEN_GLOW)
                 }
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.06f, 0.80f, z + 0.12f, 0.42f, 0.03f, 0.15f, rot, 0.18f, 0.20f, 0.24f)
-                shader.drawMesh(MeshLibrary.unitCapsule, x + 0.25f, 0.80f, z + 0.12f, 0.08f, 0.04f, 0.12f, rot, 0.22f, 0.24f, 0.30f)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.52f, 0.96f, z - 0.06f, 0.22f, 0.40f, 0.38f, rot, 0.16f, 0.19f, 0.26f, tex = TexId.SERVER_RACK)
-                // Coffee mug on desk!
-                shader.drawMesh(MeshLibrary.unitCylinder, x - 0.52f, 0.84f, z + 0.16f, 0.09f, 0.11f, 0.09f, 0f, 0.92f, 0.94f, 0.96f, roughness = 0.28f)
-                shader.drawMesh(MeshLibrary.unitCylinder, x - 0.52f, 0.89f, z + 0.16f, 0.07f, 0.02f, 0.07f, 0f, 0.22f, 0.12f, 0.06f, roughness = 0.12f)
+                val glbMug = GlbAssetRegistry.getOfficeProp("Cylinder.006")
+                if (glbMug != null) {
+                    val ms = 0.12f / glbMug.sizeY
+                    shader.drawGlbModel(glbMug, x - 0.52f, deskTopY, z + 0.16f, ms, ms, ms, rotY = 20f)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitCylinder, x - 0.52f, 0.84f, z + 0.16f, 0.09f, 0.11f, 0.09f, 0f, 0.92f, 0.94f, 0.96f, roughness = 0.28f)
+                }
                 if (tier >= 2) {
                     val rgb = 0.4f + 0.5f * abs(sin(animTime * 2.5f))
                     shader.drawMesh(MeshLibrary.unitCube, x + 0.52f, 0.96f, z + 0.14f, 0.04f, 0.32f, 0.02f, rot, 0.12f, 0.86f, 1.0f, 1f, rgb)
                 }
-                shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), x, 0.44f, z + 0.62f, 0.52f, 0.82f, 0.52f, rot + 180f, 0.16f, 0.42f, 0.78f, tex = TexId.FABRIC_WEAVE)
+                val glbChair = GlbAssetRegistry.getOfficeProp("Cube.021")
+                if (glbChair != null) {
+                    val cs = 0.88f / glbChair.sizeY
+                    shader.drawGlbModel(glbChair, x, 0f, z + 0.62f, cs, cs, cs, rotY = rot + 180f)
+                } else {
+                    shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), x, 0.44f, z + 0.62f, 0.52f, 0.82f, 0.52f, rot + 180f, 0.16f, 0.42f, 0.78f, tex = TexId.FABRIC_WEAVE)
+                }
             }
             FurnitureType.REPAIR_BENCH -> {
-                // Indonesian ISP Tech Bench: Solid timber top, steel frame, ESD Mat, solder station, router, parts tray & mug
+                // Indonesian ISP Tech Bench: Solid timber top, ESD Mat, real 3D Router GLB, solder station, parts tray & 60s coffee mug
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.76f, z, type.width, 0.09f, type.depth, rot, 0.84f, 0.68f, 0.48f, tex = TexId.WOOD_WARM, tileU = 2f, tileV = 1f, roughness = 0.58f)
                 shader.drawMesh(MeshLibrary.unitCube, x - type.width * 0.42f, 0.38f, z, 0.10f, 0.76f, type.depth * 0.85f, rot, 0.68f, 0.50f, 0.32f, tex = TexId.WOOD_WARM)
                 shader.drawMesh(MeshLibrary.unitCube, x + type.width * 0.42f, 0.38f, z, 0.10f, 0.76f, type.depth * 0.85f, rot, 0.68f, 0.50f, 0.32f, tex = TexId.WOOD_WARM)
                 shader.drawMesh(MeshLibrary.unitCube, x, 0.815f, z, type.width * 0.58f, 0.02f, type.depth * 0.66f, rot, 0.90f, 0.96f, 0.90f, tex = TexId.ESD_MAT, tileU = 2f, tileV = 2f, roughness = 0.78f)
-                // Sculpted Router under service + SMA antennas
-                shader.drawMesh(Asset3dManager.getMesh("router_shell", lod), x, 0.87f, z, 0.42f, 0.10f, 0.28f, rot, 0.16f, 0.22f, 0.30f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(Asset3dManager.getMesh("sma_antenna", lod), x - 0.13f, 0.98f, z - 0.10f, 0.055f, 0.22f, 0.055f, rot, 0.12f, 0.14f, 0.18f)
-                shader.drawMesh(Asset3dManager.getMesh("sma_antenna", lod), x + 0.13f, 0.98f, z - 0.10f, 0.055f, 0.22f, 0.055f, rot, 0.12f, 0.14f, 0.18f)
-                // Soldering Station + Red Parts Organizer + Coffee Cup
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.56f, 0.87f, z - 0.10f, 0.26f, 0.12f, 0.24f, rot, 0.16f, 0.48f, 0.88f, tex = TexId.PLASTIC_ROUGH)
+                val glbRouter = GlbAssetRegistry.getRouterClosedModel()
+                if (glbRouter != null) {
+                    val rs = 0.46f / glbRouter.sizeX
+                    shader.drawGlbModel(glbRouter, x, 0.825f, z, rs, rs, rs, rotY = rot + 180f)
+                } else {
+                    shader.drawMesh(Asset3dManager.getMesh("router_shell", lod), x, 0.87f, z, 0.42f, 0.10f, 0.28f, rot, 0.16f, 0.22f, 0.30f, tex = TexId.PLASTIC_ROUGH)
+                }
+                val glbScrewBench = GlbAssetRegistry.getScrewdriverModel()
+                if (glbScrewBench != null) {
+                    val ss = 0.32f / glbScrewBench.sizeY
+                    shader.drawGlbModel(glbScrewBench, x - 0.34f, 0.835f, z + 0.12f, ss, ss, ss, rotY = rot + 30f, rotX = 90f)
+                }
+                val glbMobo = GlbAssetRegistry.getMotherboardModel()
+                if (glbMobo != null) {
+                    val mbs = fitGlbBoxScale(glbMobo, 0.09f, 0.30f, 0.28f)
+                    shader.drawGlbModel(glbMobo, x + 0.56f, 0.808f, z - 0.10f, mbs, mbs, mbs, rotY = rot + 14f, rotZ = 90f)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.56f, 0.87f, z - 0.10f, 0.26f, 0.12f, 0.24f, rot, 0.16f, 0.48f, 0.88f, tex = TexId.PLASTIC_ROUGH)
+                }
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.58f, 0.85f, z - 0.05f, 0.28f, 0.08f, 0.32f, rot, 0.82f, 0.22f, 0.20f)
-                shader.drawMesh(MeshLibrary.unitCylinder, x + 0.66f, 0.85f, z + 0.22f, 0.08f, 0.10f, 0.08f, 0f, 0.92f, 0.94f, 0.96f)
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 0.46f, z + 0.62f, 0.38f, 0.08f, 0.38f, 0f, 0.24f, 0.26f, 0.32f)
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 0.23f, z + 0.62f, 0.08f, 0.44f, 0.08f, 0f, 0.18f, 0.20f, 0.24f, tex = TexId.BRUSHED_METAL, metallic = 0.8f)
+                val benchMug = GlbAssetRegistry.getOfficeProp("Cylinder.007")
+                if (benchMug != null) {
+                    val ms = 0.11f / benchMug.sizeY
+                    shader.drawGlbModel(benchMug, x + 0.66f, 0.805f, z + 0.22f, ms, ms, ms, rotY = 45f)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitCylinder, x + 0.66f, 0.85f, z + 0.22f, 0.08f, 0.10f, 0.08f, 0f, 0.92f, 0.94f, 0.96f)
+                }
+                val stool = GlbAssetRegistry.getOfficeProp("Cube.004")
+                if (stool != null) {
+                    val scs = 0.78f / stool.sizeY
+                    shader.drawGlbModel(stool, x, 0f, z + 0.62f, scs, scs, scs, rotY = rot + 180f)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitCylinder, x, 0.46f, z + 0.62f, 0.38f, 0.08f, 0.38f, 0f, 0.24f, 0.26f, 0.32f)
+                    shader.drawMesh(MeshLibrary.unitCylinder, x, 0.23f, z + 0.62f, 0.08f, 0.44f, 0.08f, 0f, 0.18f, 0.20f, 0.24f, tex = TexId.BRUSHED_METAL, metallic = 0.8f)
+                }
             }
             FurnitureType.SUPPLY_RACK -> {
                 shader.drawMesh(MeshLibrary.unitCube, x - 0.60f, 0.90f, z - 0.22f, 0.06f, 1.8f, 0.06f, rot, 0.72f, 0.75f, 0.80f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
@@ -448,33 +874,68 @@ object Model3dDrawer {
                 for (sy in listOf(0.32f, 0.82f, 1.32f, 1.76f)) {
                     shader.drawMesh(MeshLibrary.unitBeveledBox, x, sy, z, 1.24f, 0.05f, 0.50f, rot, 0.64f, 0.68f, 0.74f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
                 }
-                // Component Bins, Cable Coils & Cardboard Router Boxes
+                // Component Bins, Cable Coils & Real Cardboard Router Boxes (free_pack_-_boxes.glb)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.30f, 1.48f, z, 0.36f, 0.24f, 0.34f, rot, 0.12f, 0.60f, 0.92f, tex = TexId.PLASTIC_ROUGH)
                 shader.drawMesh(MeshLibrary.unitTorus, x + 0.28f, 1.44f, z, 0.38f, 0.16f, 0.38f, rot, 0.94f, 0.76f, 0.16f, tex = TexId.RUBBER_CABLE)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.24f, 0.98f, z, 0.42f, 0.26f, 0.34f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.CARDBOARD_BOX)
+                val shelfBox1 = GlbAssetRegistry.getBoxModel(3)
+                val shelfBox2 = GlbAssetRegistry.getBoxModel(5)
+                if (shelfBox1 != null) {
+                    val bs = fitGlbBoxScale(shelfBox1, 0.44f, 0.32f, 0.34f)
+                    shader.drawGlbModel(shelfBox1, x - 0.24f, 0.845f, z, bs, bs, bs, rotY = rot)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.24f, 0.98f, z, 0.42f, 0.26f, 0.34f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.CARDBOARD_BOX)
+                }
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.28f, 0.97f, z, 0.36f, 0.24f, 0.34f, rot, 0.16f, 0.74f, 0.48f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.48f, z, 0.62f, 0.28f, 0.36f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.CARDBOARD_BOX)
+                if (shelfBox2 != null) {
+                    val bs2 = fitGlbBoxScale(shelfBox2, 0.68f, 0.34f, 0.36f)
+                    shader.drawGlbModel(shelfBox2, x, 0.345f, z, bs2, bs2, bs2, rotY = rot + 12f)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.48f, z, 0.62f, 0.28f, 0.36f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.CARDBOARD_BOX)
+                }
             }
             FurnitureType.CASHIER_COUNTER -> {
                 // Wood Base + Display Glass Showcase + POS Monitor + Receipt Printer + Cash Drawer + QRIS Standee
+                val radC = Math.toRadians(rot.toDouble()).toFloat()
+                val cosC = cos(radC)
+                val sinC = sin(radC)
+                fun cPos(lx: Float, lz: Float): Pair<Float, Float> =
+                    (x + lx * cosC + lz * sinC) to (z - lx * sinC + lz * cosC)
+
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.44f, z, type.width, 0.86f, type.depth, rot, 0.62f, 0.42f, 0.26f, tex = TexId.WOOD_WARM, tileU = 2f, tileV = 1f)
                 shader.drawMesh(MeshLibrary.unitCube, x, 0.94f, z, type.width * 0.96f, 0.26f, type.depth * 0.92f, rot, 0.68f, 0.84f, 0.92f, 0.58f, roughness = 0.08f)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.10f, z, type.width + 0.04f, 0.06f, type.depth + 0.04f, rot, 0.72f, 0.50f, 0.34f, tex = TexId.WOOD_WARM)
-                // Cash Register Drawer & Receipt Printer
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.19f, z + 0.32f, 0.34f, 0.14f, 0.26f, rot, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.24f, z - 0.54f, 0.22f, 0.18f, 0.20f, rot, 0.18f, 0.22f, 0.26f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(MeshLibrary.unitCube, x, 1.35f, z - 0.54f, 0.02f, 0.12f, 0.12f, rot, 0.96f, 0.98f, 1.0f, 1f, 0.2f)
-                // QRIS Standee + POS Screen
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.14f, 1.26f, z + 0.65f, 0.05f, 0.24f, 0.16f, rot, 0.96f, 0.98f, 1.0f, 1f, 0.3f, tex = TexId.DECALS_ISP)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.32f, z - 0.18f, 0.06f, 0.26f, 0.34f, rot, 0.12f, 0.16f, 0.22f)
-                shader.drawMesh(MeshLibrary.unitCube, x + 0.035f, 1.32f, z - 0.18f, 0.02f, 0.20f, 0.28f, rot, 0.85f, 0.96f, 0.94f, 1f, 0.55f, tex = TexId.SCREEN_GLOW)
+
+                // Cash Register Drawer & Receipt Printer neatly aligned on staff side (+lz)
+                val (drwX, drwZ) = cPos(0.38f, 0.08f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, drwX, 1.19f, drwZ, 0.34f, 0.14f, 0.26f, rot, 0.24f, 0.28f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                val (prtX, prtZ) = cPos(-0.56f, 0.06f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, prtX, 1.24f, prtZ, 0.20f, 0.18f, 0.22f, rot, 0.18f, 0.22f, 0.26f, tex = TexId.PLASTIC_ROUGH)
+                shader.drawMesh(MeshLibrary.unitCube, prtX, 1.35f, prtZ, 0.12f, 0.12f, 0.02f, rot, 0.96f, 0.98f, 1.0f, 1f, 0.2f)
+
+                // QRIS Standee facing customers (-lz) & POS Monitor facing cashier (+lz)
+                val (qrisX, qrisZ) = cPos(0.68f, -0.18f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, qrisX, 1.26f, qrisZ, 0.16f, 0.24f, 0.05f, rot, 0.96f, 0.98f, 1.0f, 1f, 0.3f, tex = TexId.DECALS_ISP)
+                val (posX, posZ) = cPos(-0.14f, 0.06f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, posX, 1.32f, posZ, 0.34f, 0.26f, 0.06f, rot, 0.12f, 0.16f, 0.22f)
+                val (scrX, scrZ) = cPos(-0.14f, 0.095f)
+                shader.drawMesh(MeshLibrary.unitCube, scrX, 1.32f, scrZ, 0.28f, 0.20f, 0.02f, rot, 0.85f, 0.96f, 0.94f, 1f, 0.55f, tex = TexId.SCREEN_GLOW)
             }
             FurnitureType.WAITING_CHAIRS -> {
-                for (i in -1..1) {
-                    val offset = i * 0.56f
+                val seatCount = (3 + waitingSeatLevel.coerceIn(1, 3) - 1).coerceIn(3, 5)
+                val glbBakso = GlbAssetRegistry.getBaksoChairModel()
+                val spacing = (1.68f / seatCount.coerceAtLeast(3)).coerceAtLeast(0.36f)
+                for (i in 0 until seatCount) {
+                    val offset = (i - (seatCount - 1) * 0.5f) * spacing
                     val ox = x + cos(Math.toRadians(rot.toDouble())).toFloat() * offset
                     val oz = z - sin(Math.toRadians(rot.toDouble())).toFloat() * offset
-                    shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), ox, 0.42f, oz, 0.50f, 0.78f, 0.50f, rot, 0.56f, 0.42f, 0.30f, tex = TexId.FABRIC_WEAVE)
+                    if (waitingSeatLevel >= 2 && glbBakso == null) {
+                        shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), ox, 0.42f, oz, 0.42f, 0.58f, 0.42f, rot, 0.08f, 0.38f, 0.82f, tex = TexId.FABRIC_WEAVE)
+                    } else if (glbBakso != null) {
+                        val bs = 0.48f / glbBakso.sizeY
+                        shader.drawGlbModel(glbBakso, ox, 0f, oz, bs, bs, bs, rotY = rot)
+                    } else {
+                        shader.drawMesh(Asset3dManager.getMesh("chair_sculpted", lod), ox, 0.42f, oz, 0.44f, 0.52f, 0.44f, rot, 0.16f, 0.52f, 0.24f, tex = TexId.PLASTIC_ROUGH)
+                    }
                 }
             }
             FurnitureType.LED_WORK_LAMP -> {
@@ -489,14 +950,17 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.meshLeafCluster, x + 0.04f, 0.84f, z - 0.02f, 0.50f, 0.46f, 0.50f, 45f - sway, 0.95f, 1.0f, 0.92f, tex = TexId.TREE_FOLIAGE, roughness = 0.65f)
             }
             FurnitureType.PROMO_BOARD -> {
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.55f, z, 1.25f, 0.85f, 0.08f, rot, 0.82f, 0.68f, 0.48f, tex = TexId.WOOD_WARM)
-                shader.drawMesh(MeshLibrary.unitCube, x, 1.55f, z + 0.05f, 1.06f, 0.68f, 0.02f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.DECALS_ISP)
+                val corkboard = GlbAssetRegistry.getCorkboardModel()
+                if (corkboard != null) {
+                    val cs = fitGlbBoxScale(corkboard, 1.32f, 0.78f, 0.12f)
+                    shader.drawGlbModel(corkboard, x, 1.18f, z, cs, cs, cs, rotY = rot)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.55f, z, 1.25f, 0.85f, 0.08f, rot, 0.82f, 0.68f, 0.48f, tex = TexId.WOOD_WARM)
+                    shader.drawMesh(MeshLibrary.unitCube, x, 1.55f, z + 0.05f, 1.06f, 0.68f, 0.02f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.DECALS_ISP)
+                }
             }
             FurnitureType.STANDING_FAN -> {
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 0.05f, z, 0.42f, 0.08f, 0.42f, 0f, 0.84f, 0.86f, 0.90f, tex = TexId.BRUSHED_METAL)
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 0.65f, z, 0.08f, 1.15f, 0.08f, 0f, 0.80f, 0.84f, 0.88f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
-                val fanSpin = (animTime * 300f) % 360f
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 1.32f, z + 0.04f, 0.48f, 0.48f, 0.14f, rot + fanSpin, 0.42f, 0.76f, 0.94f)
+                drawKipasAngin3D(shader, x, 0f, z, rotY = rot, targetHeight = 1.12f, animTime = animTime)
             }
             FurnitureType.CUSTOMER_SOFA -> {
                 shader.drawMesh(Asset3dManager.getMesh("sofa_plush", lod), x, 0.34f, z, type.width, 0.72f, 0.82f, rot, 0.22f, 0.50f, 0.76f, tex = TexId.FABRIC_WEAVE, roughness = 0.82f)
@@ -522,33 +986,42 @@ object Model3dDrawer {
                 shader.drawMesh(MeshLibrary.unitCube, x, 1.92f, z, 1.6f, 0.12f, 0.06f, rot, 0.96f, 0.78f, 0.20f, 1f, 0.55f)
             }
             FurnitureType.WALL_CLOCK -> {
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 2.05f, z, 0.46f, 0.07f, 0.46f, rot, 0.18f, 0.22f, 0.28f, rotX = 90f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
-                shader.drawMesh(MeshLibrary.unitCylinder, x, 2.05f, z + 0.03f, 0.38f, 0.03f, 0.38f, rot, 0.96f, 0.97f, 0.99f, rotX = 90f)
-                shader.drawMesh(MeshLibrary.unitCube, x, 2.05f, z + 0.06f, 0.03f, 0.15f, 0.02f, rot, 0.12f, 0.16f, 0.22f, rotZ = (animTime * 24f) % 360f)
+                drawWallClock3D(shader, x, 2.05f, z, rot, 0.48f, minuteOfDay, animTime)
             }
             FurnitureType.ISP_CALENDAR -> {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.72f, z, 0.62f, 0.78f, 0.04f, rot, 0.96f, 0.96f, 0.96f, tex = TexId.WORKSHOP_POSTER)
                 shader.drawMesh(MeshLibrary.unitCube, x, 2.10f, z + 0.02f, 0.58f, 0.08f, 0.04f, rot, 0.08f, 0.66f, 0.96f)
             }
             FurnitureType.TECH_CERTIFICATE -> {
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.82f, z, 0.74f, 0.54f, 0.06f, rot, 0.56f, 0.38f, 0.22f, tex = TexId.WOOD_WARM)
-                shader.drawMesh(MeshLibrary.unitCube, x, 1.82f, z + 0.04f, 0.62f, 0.44f, 0.02f, rot, 0.98f, 0.98f, 0.96f, tex = TexId.CERTIFICATE_WALL)
+                val glbFrame = GlbAssetRegistry.getOfficeProp("Cube.11647")
+                if (glbFrame != null) {
+                    val fs = 0.78f / glbFrame.sizeX
+                    shader.drawGlbModel(glbFrame, x, 1.52f, z, fs, fs, fs, rotY = rot)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 1.82f, z, 0.74f, 0.54f, 0.06f, rot, 0.56f, 0.38f, 0.22f, tex = TexId.WOOD_WARM)
+                    shader.drawMesh(MeshLibrary.unitCube, x, 1.82f, z + 0.04f, 0.62f, 0.44f, 0.02f, rot, 0.98f, 0.98f, 0.96f, tex = TexId.CERTIFICATE_WALL)
+                }
             }
             FurnitureType.COMPONENT_DRAWER -> {
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.48f, z, 0.90f, 0.94f, 0.48f, rot, 0.20f, 0.25f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
-                for (row in 0 until 4) {
-                    for (col in 0 until 3) {
-                        val dx = -0.26f + col * 0.26f
-                        val dy = 0.18f + row * 0.20f
-                        shader.drawMesh(MeshLibrary.unitBeveledBox, x + dx, dy, z + 0.23f, 0.22f, 0.15f, 0.06f, rot, 0.12f, 0.56f, 0.88f, tex = TexId.PLASTIC_ROUGH)
-                    }
+                val glbDrawer = GlbAssetRegistry.getOfficeProp("Cube.023")
+                if (glbDrawer != null) {
+                    val sx = 0.90f / glbDrawer.sizeX
+                    val sy = 1.15f / glbDrawer.sizeY
+                    val sz = 0.50f / glbDrawer.sizeZ
+                    shader.drawGlbModel(glbDrawer, x, 0f, z, sx, sy, sz, rotY = rot)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.48f, z, 0.90f, 0.94f, 0.48f, rot, 0.20f, 0.25f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
                 }
             }
             FurnitureType.TOOL_CABINET -> {
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.68f, z, 1.08f, 1.32f, 0.52f, rot, 0.76f, 0.18f, 0.20f, tex = TexId.BRUSHED_METAL, metallic = 0.55f)
-                for (dy in listOf(0.24f, 0.50f, 0.76f, 1.02f)) {
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, dy, z + 0.25f, 0.94f, 0.18f, 0.05f, rot, 0.20f, 0.23f, 0.28f)
-                    shader.drawMesh(MeshLibrary.unitCube, x, dy + 0.02f, z + 0.29f, 0.34f, 0.03f, 0.03f, rot, 0.88f, 0.90f, 0.94f, metallic = 0.85f)
+                val glbLocker = GlbAssetRegistry.getOfficeProp("Cube.022")
+                if (glbLocker != null) {
+                    val sx = 1.04f / glbLocker.sizeX
+                    val sy = 1.55f / glbLocker.sizeY
+                    val sz = 0.54f / glbLocker.sizeZ
+                    shader.drawGlbModel(glbLocker, x, 0f, z, sx, sy, sz, rotY = rot, tintR = 0.95f, tintG = 0.62f, tintB = 0.58f)
+                } else {
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.68f, z, 1.08f, 1.32f, 0.52f, rot, 0.76f, 0.18f, 0.20f, tex = TexId.BRUSHED_METAL, metallic = 0.55f)
                 }
             }
             FurnitureType.WORKSHOP_RUG -> {
@@ -563,15 +1036,22 @@ object Model3dDrawer {
             FurnitureType.ROUTER_SHOWCASE -> {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, 0.44f, z, type.width, 0.88f, type.depth, rot, 0.18f, 0.24f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.6f)
                 shader.drawMesh(MeshLibrary.unitCube, x, 1.18f, z, type.width * 0.94f, 0.56f, type.depth * 0.90f, rot, 0.66f, 0.86f, 0.96f, 0.48f, roughness = 0.08f)
-                // Display Routers inside glass showcase
-                shader.drawMesh(MeshLibrary.meshRouterSculptedShell, x - 0.32f, 1.02f, z, 0.38f, 0.12f, 0.26f, rot, 0.16f, 0.20f, 0.28f)
-                shader.drawMesh(MeshLibrary.meshRouterSculptedShell, x + 0.32f, 1.02f, z, 0.38f, 0.12f, 0.26f, rot, 0.94f, 0.96f, 0.98f)
+                val showRouter = GlbAssetRegistry.getRouterClosedModel()
+                if (showRouter != null) {
+                    val rs = 0.42f / showRouter.sizeX
+                    shader.drawGlbModel(showRouter, x - 0.34f, 0.90f, z, rs, rs, rs, rotY = rot + 180f)
+                    shader.drawGlbModel(showRouter, x + 0.34f, 0.90f, z, rs, rs, rs, rotY = rot + 180f, tintR = 0.78f, tintG = 0.88f, tintB = 0.98f)
+                } else {
+                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, x - 0.32f, 1.02f, z, 0.38f, 0.12f, 0.26f, rot, 0.16f, 0.20f, 0.28f)
+                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, x + 0.32f, 1.02f, z, 0.38f, 0.12f, 0.26f, rot, 0.94f, 0.96f, 0.98f)
+                }
             }
         }
     }
 
     /**
-     * Anatomically proportioned 3D Rigged Technician Hand + Forearm + Articulated Phalanges + Active Tool.
+     * Right-Hand-Only 3D Technician Hand (`Low Poly Right Hand by Raziq Brown - cl8ax5B13cp.glb`)
+     * with wrist-locked forearm & Nayrex blue uniform shirt sleeve + active precision tools.
      */
     fun drawRiggedHand3D(
         shader: GlShaderProgram,
@@ -583,44 +1063,155 @@ object Model3dDrawer {
         gripCurl: Float,
         tool: WorkbenchTool?,
         animTime: Float,
-        toolSpinDeg: Float = 0f
+        toolSpinDeg: Float = 0f,
+        shirtR: Float = 0.10f,
+        shirtG: Float = 0.38f,
+        shirtB: Float = 0.76f
     ) {
-        val dir = if (isRightHand) 1f else -1f
-        val skinR = 0.90f; val skinG = 0.73f; val skinB = 0.59f
+        if (!isRightHand) return
+        val dir = 1f
+        val skinR = 0.94f; val skinG = 0.78f; val skinB = 0.64f
 
-        // Tapered anatomical forearm + Nayrex technician cuff
-        shader.drawMesh(MeshLibrary.meshLimbTapered, baseX + dir * 0.22f, baseY - 0.04f, baseZ + 0.36f, 0.16f, 0.44f, 0.16f, yaw, skinR * 0.96f, skinG * 0.96f, skinB * 0.96f, rotX = 68f, tex = TexId.SKIN_TONE, roughness = 0.65f)
-        shader.drawMesh(MeshLibrary.unitCylinder, baseX + dir * 0.26f, baseY - 0.08f, baseZ + 0.48f, 0.18f, 0.14f, 0.18f, yaw, 0.10f, 0.38f, 0.76f, rotX = 68f, tex = TexId.FABRIC_WEAVE)
+        val handPitch = if (tool != null) -18f else -10f
+        val handRoll = if (toolSpinDeg != 0f) sin(Math.toRadians(toolSpinDeg.toDouble())).toFloat() * 10f else 0f
+        val handYaw = yaw + 10f
+        val hx = baseX + 0.06f
+        val hy = baseY + 0.05f
+        val hz = baseZ + 0.02f
 
-        // Wrist & Anatomical Contoured Palm
-        shader.drawMesh(MeshLibrary.unitSphere, baseX + dir * 0.07f, baseY + 0.01f, baseZ + 0.14f, 0.12f, 0.085f, 0.12f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE)
-        shader.drawMesh(MeshLibrary.meshPalmAnatomical, baseX, baseY + 0.04f, baseZ + 0.04f, 0.17f, 0.11f, 0.19f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE, roughness = 0.60f)
+        val glbRightHand = GlbAssetRegistry.getRepairRightHandModel()
+        if (glbRightHand != null) {
+            // Maps raw model axes (+Y wrist -> +Z back, -Y fingers -> -Z forward, +X palm -> -Y down, +Z thumb -> -X left)
+            Matrix.setIdentityM(rightHandPreMatrix, 0)
+            Matrix.rotateM(rightHandPreMatrix, 0, -90f, 0f, 1f, 0f)
+            Matrix.rotateM(rightHandPreMatrix, 0, -90f, 0f, 0f, 1f)
+            val hs = 0.44f / glbRightHand.sizeY.coerceAtLeast(0.1f)
+            // Material baseColor in GLB is (0.5, 0.5, 0.5) so multiply tint by 2.0 to achieve true skin tone
+            shader.drawGlbModel(
+                model = glbRightHand,
+                tx = hx,
+                ty = hy,
+                tz = hz,
+                sx = hs,
+                sy = hs,
+                sz = hs,
+                rotY = handYaw,
+                rotX = handPitch,
+                rotZ = handRoll,
+                tintR = (skinR * 2f).coerceIn(0f, 2f),
+                tintG = (skinG * 2f).coerceIn(0f, 2f),
+                tintB = (skinB * 2f).coerceIn(0f, 2f),
+                preMatrix = rightHandPreMatrix,
+                fallbackTex = TexId.SKIN_TONE
+            )
 
-        // Articulated Opposable Thumb (2 phalanx segments)
-        val thumbIn = gripCurl * 26f
-        shader.drawMesh(MeshLibrary.meshFingerPhalanx, baseX - dir * 0.085f, baseY + 0.03f, baseZ + 0.025f, 0.042f, 0.088f, 0.042f, yaw + dir * (28f + thumbIn), skinR, skinG, skinB, rotX = 52f, tex = TexId.SKIN_TONE)
-        shader.drawMesh(MeshLibrary.meshFingerPhalanx, baseX - dir * 0.112f, baseY + 0.012f, baseZ - 0.032f, 0.036f, 0.072f, 0.036f, yaw + dir * (14f + thumbIn), skinR, skinG, skinB, rotX = 74f, tex = TexId.SKIN_TONE)
+            // Compute exact wrist/arm world points transformed by hand rotation so sleeve never detaches
+            Matrix.setIdentityM(rightHandArmMatrix, 0)
+            Matrix.translateM(rightHandArmMatrix, 0, hx, hy, hz)
+            Matrix.rotateM(rightHandArmMatrix, 0, handYaw, 0f, 1f, 0f)
+            Matrix.rotateM(rightHandArmMatrix, 0, handPitch, 1f, 0f, 0f)
+            Matrix.rotateM(rightHandArmMatrix, 0, handRoll, 0f, 0f, 1f)
 
-        // 4 Articulated Fingers (Proximal + Middle/Distal Phalanx + Fingernail)
-        val fingerLengths = floatArrayOf(0.084f, 0.094f, 0.086f, 0.070f)
-        val fingerCurlDeg = 28f + gripCurl * 56f
-        for (f in 0 until 4) {
-            val fx = baseX + (-0.052f + f * 0.035f)
-            val fLen = fingerLengths[f]
-            shader.drawMesh(MeshLibrary.meshFingerPhalanx, fx, baseY + 0.045f, baseZ - 0.06f, 0.032f, fLen, 0.032f, yaw, skinR, skinG, skinB, rotX = 76f + fingerCurlDeg * 0.5f, tex = TexId.SKIN_TONE)
-            val tipDrop = 0.018f + gripCurl * 0.046f
-            shader.drawMesh(MeshLibrary.meshFingerPhalanx, fx, baseY + 0.028f - tipDrop, baseZ - 0.115f, 0.028f, fLen * 0.78f, 0.028f, yaw, skinR * 0.98f, skinG * 0.98f, skinB * 0.98f, rotX = 96f + fingerCurlDeg, tex = TexId.SKIN_TONE)
-            shader.drawMesh(MeshLibrary.unitCube, fx, baseY + 0.038f - tipDrop, baseZ - 0.135f, 0.019f, 0.010f, 0.020f, yaw, 0.96f, 0.86f, 0.82f, roughness = 0.28f)
+            val wristTip = FloatArray(4)
+            val sleeveCenter = FloatArray(4)
+            val cuffRing = FloatArray(4)
+            Matrix.multiplyMV(wristTip, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.015f, 0.54f, 1f), 0)
+            Matrix.multiplyMV(cuffRing, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.018f, 0.67f, 1f), 0)
+            Matrix.multiplyMV(sleeveCenter, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.022f, 1.08f, 1f), 0)
+
+            // Skin forearm bridge from GLB wrist cuff (+0.42..+0.68)
+            shader.drawMesh(
+                MeshLibrary.meshLimbTapered,
+                wristTip[0], wristTip[1], wristTip[2],
+                0.145f, 0.34f, 0.135f,
+                handYaw,
+                skinR, skinG, skinB,
+                rotX = 90f + handPitch,
+                rotZ = handRoll,
+                tex = TexId.SKIN_TONE,
+                roughness = 0.60f
+            )
+            // Rolled shirt cuff collar
+            shader.drawMesh(
+                MeshLibrary.unitCylinder,
+                cuffRing[0], cuffRing[1], cuffRing[2],
+                0.185f, 0.07f, 0.175f,
+                handYaw,
+                (shirtR * 1.18f).coerceAtMost(1f), (shirtG * 1.18f).coerceAtMost(1f), (shirtB * 1.18f).coerceAtMost(1f),
+                rotX = 90f + handPitch,
+                rotZ = handRoll,
+                tex = TexId.UNIFORM_NAYREX,
+                roughness = 0.68f
+            )
+            // Derrex's Nayrex Blue Uniform Sleeve extending back from cuff
+            shader.drawMesh(
+                MeshLibrary.unitRoundedBox,
+                sleeveCenter[0], sleeveCenter[1], sleeveCenter[2],
+                0.22f, 0.21f, 0.86f,
+                handYaw,
+                0.85f + shirtR * 0.15f, 0.85f + shirtG * 0.15f, 0.85f + shirtB * 0.15f,
+                rotX = handPitch,
+                rotZ = handRoll,
+                tex = TexId.UNIFORM_NAYREX,
+                roughness = 0.72f
+            )
+        } else {
+            val glbHand = GlbAssetRegistry.getHandModel()
+            if (glbHand != null) {
+                val animNorm = if (tool != null) {
+                    (0.28f + gripCurl * 0.36f + abs(sin(animTime * 2.8f)) * 0.08f).coerceIn(0f, 0.98f)
+                } else {
+                    (0.10f + 0.06f * sin(animTime * 2f)).coerceIn(0f, 0.98f)
+                }
+                val skinned = GlbAnimator.evaluateAndSkinHand(
+                    handModel = glbHand,
+                    gripCurl = gripCurl,
+                    animPhaseNorm = animNorm,
+                    toolSpinDeg = toolSpinDeg,
+                    scratch = handScratch
+                )
+                if (skinned != null) {
+                    shader.drawSkinnedGlbHand(
+                        subMesh = skinned.first,
+                        buf = handScratch.outBuffer,
+                        tx = baseX + 0.08f,
+                        ty = baseY + 0.06f,
+                        tz = baseZ + 0.04f,
+                        sx = 0.27f,
+                        sy = 0.27f,
+                        sz = 0.27f,
+                        rotY = yaw + 18f,
+                        rotX = -14f,
+                        skinR = skinR, skinG = skinG, skinB = skinB
+                    )
+                }
+            } else {
+                shader.drawMesh(MeshLibrary.meshPalmAnatomical, baseX, baseY + 0.04f, baseZ + 0.04f, 0.17f, 0.11f, 0.19f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE, roughness = 0.60f)
+            }
         }
 
-        // Held Precision 3D Tool
-        val tx = baseX - dir * 0.04f
-        val ty = baseY + 0.01f
-        val tz = baseZ - 0.08f
+        // Held Precision 3D Tool (using actual screwdriver.glb!)
+        val tx = baseX - dir * 0.05f
+        val ty = baseY - 0.02f
+        val tz = baseZ - 0.10f
         when (tool) {
             WorkbenchTool.OBENG -> {
-                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.076f, 0.23f, 0.076f, yaw + toolSpinDeg, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
-                shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.022f, 0.29f, 0.022f, yaw + toolSpinDeg, 0.88f, 0.90f, 0.94f, rotX = 54f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                val glbScrew = GlbAssetRegistry.getScrewdriverModel()
+                if (glbScrew != null) {
+                    val sdScale = 0.088f
+                    shader.drawGlbModel(
+                        model = glbScrew,
+                        tx = tx,
+                        ty = ty - 0.22f,
+                        tz = tz - 0.05f,
+                        sx = sdScale, sy = sdScale, sz = sdScale,
+                        rotY = yaw + toolSpinDeg,
+                        rotX = 16f
+                    )
+                } else {
+                    shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.076f, 0.23f, 0.076f, yaw + toolSpinDeg, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
+                    shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.022f, 0.29f, 0.022f, yaw + toolSpinDeg, 0.88f, 0.90f, 0.94f, rotX = 54f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                }
             }
             WorkbenchTool.CRIMPING -> {
                 val squeeze = abs(sin(animTime * 4f)) * 10f
@@ -752,24 +1343,54 @@ object Model3dDrawer {
                 }
             }
             else -> {
-                // Multi-Part Sculpted Router (Variant-aware) + Threaded Bolts + Soldered PCB Electronics
+                // Real 3D Router (router_with_antennas.glb) + Internal PCB (circiut_kit.glb) + lowpoly_resistor.glb + Threaded Bolts & Trays
                 val isLidOpen = coverOpen || repairWork.lidRemoved
-                shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty, tz, 1.42f * scale, 0.22f * scale, 0.96f * scale, rotY, 0.12f, 0.15f, 0.21f, tex = TexId.PLASTIC_ROUGH, roughness = 0.54f)
-
                 val screwList = repairWork.screws.ifEmpty { defaultRouterScrews() }
                 val removedScrews = screwList.filter { it.removed }
                 val removedParts = repairWork.components.filter { it.state == PcbComponentState.REMOVED }
 
-                if (isLidOpen) {
-                    // Internal Textured PCB Mainboard
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.12f * scale, tz, 1.24f * scale, 0.035f * scale, 0.80f * scale, rotY, 0.94f, 0.98f, 0.94f, tex = TexId.PCB_BOARD, roughness = 0.34f)
-                    // Sculpted Finned Aluminum Heatsink + Shrouded JST Connector + Tactile Reset Switch
-                    shader.drawMesh(MeshLibrary.meshHeatsinkFinned, tx - 0.42f * scale, ty + 0.18f * scale, tz + 0.16f * scale, 0.26f * scale, 0.10f * scale, 0.26f * scale, rotY, 0.86f, 0.72f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.88f)
-                    shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.40f * scale, ty + 0.18f * scale, tz - 0.22f * scale, 0.16f * scale, 0.10f * scale, 0.14f * scale, rotY, 0.94f, 0.92f, 0.86f)
-                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx + 0.48f * scale, ty + 0.15f * scale, tz - 0.26f * scale, 0.09f * scale, 0.04f * scale, 0.09f * scale, rotY, 0.22f, 0.24f, 0.28f, tex = TexId.BRUSHED_METAL)
-                    shader.drawMesh(MeshLibrary.unitCylinder, tx + 0.48f * scale, ty + 0.18f * scale, tz - 0.26f * scale, 0.045f * scale, 0.03f * scale, 0.045f * scale, rotY, 0.88f, 0.22f, 0.22f)
+                val glbRouterClosed = GlbAssetRegistry.getRouterClosedModel()
+                val glbRouterCradle = GlbAssetRegistry.getRouterInternalCradleModel()
+                val glbRouterTop = GlbAssetRegistry.getRouterTopCoverModel()
+                val routerScale = 5.0f * scale
 
-                    // Render each realistic PCB electronic component
+                if (isLidOpen) {
+                    // Base Router Lower Chassis Tray + Antennas & Rear Copper/Orange Ports
+                    if (glbRouterCradle != null) {
+                        shader.drawGlbModel(glbRouterCradle, tx, ty - 0.10f * scale, tz, routerScale, routerScale, routerScale, rotY = rotY + 180f)
+                    }
+                    shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.01f * scale, tz, 1.34f * scale, 0.12f * scale, 0.86f * scale, rotY, 0.12f, 0.15f, 0.21f, tex = TexId.PLASTIC_ROUGH, roughness = 0.54f)
+
+                    // Real PCB Mainboard from circiut_kit.glb fitted inside router housing
+                    val glbPcb = GlbAssetRegistry.getPcbBoardModel()
+                    if (glbPcb != null) {
+                        val px = 1.16f * scale / glbPcb.sizeX
+                        val py = 0.034f * scale / glbPcb.sizeY
+                        val pz = 0.72f * scale / glbPcb.sizeZ
+                        shader.drawGlbModel(glbPcb, tx, ty + 0.075f * scale, tz, px, py, pz, rotY = rotY)
+                    } else {
+                        shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.09f * scale, tz, 1.16f * scale, 0.03f * scale, 0.72f * scale, rotY, 0.94f, 0.98f, 0.94f, tex = TexId.PCB_BOARD, roughness = 0.34f)
+                    }
+
+                    // Proportionally scaled Heatsink + Terminal Strip & Jumper Wires inside router
+                    shader.drawMesh(MeshLibrary.meshHeatsinkFinned, tx - 0.43f * scale, ty + 0.135f * scale, tz + 0.16f * scale, 0.18f * scale, 0.06f * scale, 0.18f * scale, rotY, 0.86f, 0.72f, 0.34f, tex = TexId.BRUSHED_METAL, metallic = 0.88f)
+                    val glbTerminal = GlbAssetRegistry.getPcbTerminalStripModel()
+                    if (glbTerminal != null) {
+                        val ts = fitGlbBoxScale(glbTerminal, 0.26f * scale, 0.052f * scale, 0.064f * scale)
+                        shader.drawGlbModel(glbTerminal, tx - 0.34f * scale, ty + 0.112f * scale, tz - 0.25f * scale, ts, ts, ts, rotY = rotY)
+                    }
+                    val glbWire = GlbAssetRegistry.getPcbJumperWireModel()
+                    if (glbWire != null) {
+                        val ws = fitGlbBoxScale(glbWire, 0.16f * scale, 0.032f * scale, 0.042f * scale)
+                        shader.drawGlbModel(glbWire, tx + 0.04f * scale, ty + 0.116f * scale, tz + 0.02f * scale, ws, ws, ws, rotY = rotY + 35f)
+                    }
+
+                    // Interactive PCB Electronic Components proportionally scaled to fit the router PCB!
+                    val glbResistor = GlbAssetRegistry.getResistorModel()
+                    val glbCapacitor = GlbAssetRegistry.getPcbCapacitorModel()
+                    val glbIc = GlbAssetRegistry.getPcbIcModel()
+                    val glbConn = GlbAssetRegistry.getPcbConnectorModel()
+
                     repairWork.components.forEach { cmp ->
                         if (cmp.state != PcbComponentState.REMOVED) {
                             val cx = tx + cmp.localX * scale
@@ -779,28 +1400,54 @@ object Model3dDrawer {
 
                             if (isSelected) {
                                 val ringGlow = 0.55f + 0.35f * abs(sin(animTime * 5f))
-                                shader.drawMesh(MeshLibrary.unitTorus, cx, ty + 0.145f * scale, cz, 0.16f * scale, 0.02f * scale, 0.16f * scale, rotY, 0.10f, 0.88f, 1.0f, 0.95f, ringGlow)
+                                shader.drawMesh(MeshLibrary.unitTorus, cx, ty + 0.122f * scale, cz, 0.11f * scale, 0.014f * scale, 0.11f * scale, rotY, 0.10f, 0.88f, 1.0f, 0.95f, ringGlow)
                             }
 
                             when (cmp.kind) {
                                 ComponentKind.CAPACITOR_470UF -> {
-                                    val cR = if (isDamaged) 0.26f else 0.95f
-                                    val cG = if (isDamaged) 0.22f else 0.96f
-                                    val cB = if (isDamaged) 0.20f else 0.98f
-                                    val swell = if (isDamaged) 1.24f else 1.0f
-                                    shader.drawMesh(MeshLibrary.meshCapacitorRadial, cx, ty + 0.21f * scale, cz, 0.13f * scale * swell, 0.16f * scale, 0.13f * scale * swell, rotY, cR, cG, cB, tex = TexId.CAPACITOR_SLEEVE, emissive = if (isDamaged) blink * 0.35f else 0f)
-                                    shader.drawMesh(MeshLibrary.unitCylinder, cx, ty + 0.292f * scale, cz, 0.10f * scale * swell, 0.01f * scale, 0.10f * scale * swell, rotY, 0.84f, 0.86f, 0.90f, metallic = 0.9f)
+                                    if (glbCapacitor != null) {
+                                        val cs = fitGlbBoxScale(glbCapacitor, 0.080f * scale, (if (isDamaged) 0.128f else 0.108f) * scale, 0.080f * scale)
+                                        shader.drawGlbModel(
+                                            glbCapacitor, cx, ty + 0.112f * scale, cz, cs, cs, cs,
+                                            rotY = rotY,
+                                            tintR = if (isDamaged) 0.42f else 1f, tintG = if (isDamaged) 0.35f else 1f, tintB = if (isDamaged) 0.32f else 1f,
+                                            emissiveBoost = if (isDamaged) blink * 0.25f else 0f
+                                        )
+                                    } else {
+                                        shader.drawMesh(MeshLibrary.meshCapacitorRadial, cx, ty + 0.155f * scale, cz, 0.08f * scale, 0.11f * scale, 0.08f * scale, rotY, 0.95f, 0.96f, 0.98f, tex = TexId.CAPACITOR_SLEEVE)
+                                    }
                                 }
                                 ComponentKind.RESISTOR_220, ComponentKind.RESISTOR_2K2 -> {
-                                    val tint = if (isDamaged) 0.45f else 1.0f
-                                    shader.drawMesh(MeshLibrary.meshResistorAxial, cx, ty + 0.165f * scale, cz, 0.22f * scale, 0.06f * scale, 0.06f * scale, rotY, tint, tint, tint, tex = TexId.RESISTOR_BANDS, roughness = 0.35f)
+                                    if (glbResistor != null) {
+                                        val rs = fitGlbBoxScale(glbResistor, 0.135f * scale, 0.028f * scale, 0.028f * scale)
+                                        shader.drawGlbModel(
+                                            glbResistor, cx, ty + 0.112f * scale, cz, rs, rs, rs,
+                                            rotY = rotY + if (cmp.kind == ComponentKind.RESISTOR_2K2) 90f else 0f,
+                                            tintR = if (isDamaged) 0.38f else 1f, tintG = if (isDamaged) 0.30f else 1f, tintB = if (isDamaged) 0.26f else 1f
+                                        )
+                                    } else {
+                                        shader.drawMesh(MeshLibrary.meshResistorAxial, cx, ty + 0.13f * scale, cz, 0.14f * scale, 0.036f * scale, 0.036f * scale, rotY, 1f, 1f, 1f, tex = TexId.RESISTOR_BANDS)
+                                    }
                                 }
                                 ComponentKind.IC_WIFI_SOC -> {
-                                    val icTint = if (isDamaged) 0.45f else 1.0f
-                                    shader.drawMesh(MeshLibrary.meshIcPackage, cx, ty + 0.175f * scale, cz, 0.28f * scale, 0.065f * scale, 0.28f * scale, rotY, icTint, icTint, icTint, tex = TexId.IC_PACKAGE, roughness = 0.42f, metallic = 0.25f)
+                                    if (glbIc != null) {
+                                        val isc = fitGlbBoxScale(glbIc, 0.20f * scale, 0.044f * scale, 0.125f * scale)
+                                        shader.drawGlbModel(
+                                            glbIc, cx, ty + 0.112f * scale, cz, isc, isc, isc,
+                                            rotY = rotY,
+                                            tintR = if (isDamaged) 0.45f else 1f, tintG = if (isDamaged) 0.40f else 1f, tintB = if (isDamaged) 0.40f else 1f
+                                        )
+                                    } else {
+                                        shader.drawMesh(MeshLibrary.meshIcPackage, cx, ty + 0.135f * scale, cz, 0.18f * scale, 0.042f * scale, 0.18f * scale, rotY, 1f, 1f, 1f, tex = TexId.IC_PACKAGE)
+                                    }
                                 }
                                 ComponentKind.CONNECTOR_DC_LAN -> {
-                                    shader.drawMesh(MeshLibrary.meshConnectorJst, cx, ty + 0.18f * scale, cz, 0.18f * scale, 0.11f * scale, 0.15f * scale, rotY, 0.88f, 0.90f, 0.94f)
+                                    if (glbConn != null) {
+                                        val cs = fitGlbBoxScale(glbConn, 0.105f * scale, 0.062f * scale, 0.115f * scale)
+                                        shader.drawGlbModel(glbConn, cx, ty + 0.112f * scale, cz, cs, cs, cs, rotY = rotY)
+                                    } else {
+                                        shader.drawMesh(MeshLibrary.meshConnectorJst, cx, ty + 0.14f * scale, cz, 0.11f * scale, 0.062f * scale, 0.10f * scale, rotY, 0.88f, 0.90f, 0.94f)
+                                    }
                                 }
                             }
                         }
@@ -808,34 +1455,42 @@ object Model3dDrawer {
 
                     // Dust patches when dirty & not cleaned yet
                     if ((deviceCondition == DeviceCondition.DIRTY || deviceCondition == DeviceCondition.FAULTY_COMPONENT) && !repairWork.dustCleaned) {
-                        shader.drawMesh(MeshLibrary.unitSphere, tx + 0.08f * scale, ty + 0.16f * scale, tz + 0.04f * scale, 0.34f * scale, 0.035f * scale, 0.28f * scale, rotY, 0.64f, 0.60f, 0.54f, 0.80f, roughness = 0.95f)
-                        shader.drawMesh(MeshLibrary.unitSphere, tx - 0.30f * scale, ty + 0.18f * scale, tz + 0.16f * scale, 0.24f * scale, 0.035f * scale, 0.22f * scale, rotY, 0.62f, 0.58f, 0.52f, 0.76f, roughness = 0.95f)
+                        shader.drawMesh(MeshLibrary.unitSphere, tx + 0.08f * scale, ty + 0.125f * scale, tz + 0.04f * scale, 0.22f * scale, 0.025f * scale, 0.18f * scale, rotY, 0.64f, 0.60f, 0.54f, 0.78f, roughness = 0.95f)
+                        shader.drawMesh(MeshLibrary.unitSphere, tx - 0.26f * scale, ty + 0.135f * scale, tz + 0.14f * scale, 0.16f * scale, 0.025f * scale, 0.15f * scale, rotY, 0.62f, 0.58f, 0.52f, 0.74f, roughness = 0.95f)
                     }
 
-                    // Detached Sculpted Upper Shell placed neatly beside the router!
-                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, tx + 1.08f * scale, ty - 0.02f * scale, tz - 0.14f * scale, 1.24f * scale, 0.18f * scale, 0.86f * scale, rotY - 18f, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
+                    // Detached Router Upper Casing placed neatly beside the PCB!
+                    if (glbRouterTop != null) {
+                        shader.drawGlbModel(glbRouterTop, tx + 1.15f * scale, ty - 0.10f * scale, tz - 0.12f * scale, routerScale, routerScale, routerScale, rotY = rotY + 162f)
+                    } else {
+                        shader.drawMesh(MeshLibrary.meshRouterSculptedShell, tx + 1.08f * scale, ty - 0.02f * scale, tz - 0.14f * scale, 1.24f * scale, 0.18f * scale, 0.86f * scale, rotY - 18f, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
+                    }
                 } else {
-                    // Sculpted Upper Shell with vents + LED accent stripe
-                    shader.drawMesh(MeshLibrary.meshRouterSculptedShell, tx, ty + 0.15f * scale, tz, 1.38f * scale, 0.16f * scale, 0.92f * scale, rotY, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
-                    shader.drawMesh(MeshLibrary.unitCube, tx, ty + 0.195f * scale, tz + 0.12f * scale, 0.88f * scale, 0.018f * scale, 0.055f * scale, rotY, 0.06f, 0.78f, 1.0f, 1f, 0.45f)
+                    // Closed Complete 3D Router (router_with_antennas.glb)
+                    if (glbRouterClosed != null) {
+                        shader.drawGlbModel(glbRouterClosed, tx, ty - 0.11f * scale, tz, routerScale, routerScale, routerScale, rotY = rotY + 180f)
+                    } else {
+                        shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty, tz, 1.42f * scale, 0.22f * scale, 0.96f * scale, rotY, 0.12f, 0.15f, 0.21f, tex = TexId.PLASTIC_ROUGH, roughness = 0.54f)
+                        shader.drawMesh(MeshLibrary.meshRouterSculptedShell, tx, ty + 0.15f * scale, tz, 1.38f * scale, 0.16f * scale, 0.92f * scale, rotY, 0.18f, 0.24f, 0.34f, tex = TexId.PLASTIC_ROUGH)
+                    }
 
-                    // 4 Threaded Screws (Phillips + / Flat -) with rotation & lift animation
+                    // 4 Interactive Threaded Screws (Phillips + / Flat -) mounted cleanly on router top corners
                     screwList.forEachIndexed { idx, bolt ->
                         val bx = tx + bolt.localX * scale
                         val bz = tz + bolt.localZ * scale
+                        val boltBaseY = ty + 0.11f * scale
                         if (bolt.removed) {
-                            // Empty dark threaded screw hole
-                            shader.drawMesh(MeshLibrary.unitCylinder, bx, ty + 0.17f * scale, bz, 0.042f * scale, 0.014f * scale, 0.042f * scale, rotY, 0.05f, 0.07f, 0.10f)
+                            shader.drawMesh(MeshLibrary.unitCylinder, bx, boltBaseY, bz, 0.042f * scale, 0.014f * scale, 0.042f * scale, rotY, 0.05f, 0.07f, 0.10f)
                         } else {
-                            val lift = bolt.turnProgress * 0.14f * scale
+                            val lift = bolt.turnProgress * 0.16f * scale
                             val spin = rotY + bolt.turnProgress * 720f
                             val headMesh = if (bolt.headType == ScrewHeadType.PHILLIPS) MeshLibrary.meshScrewPhillips else MeshLibrary.meshScrewFlat
-                            shader.drawMesh(headMesh, bx, ty + 0.18f * scale + lift, bz, 0.068f * scale, 0.036f * scale, 0.068f * scale, spin, 0.92f, 0.94f, 0.98f, tex = TexId.SCREW_STEEL, metallic = 0.92f, roughness = 0.24f)
+                            shader.drawMesh(headMesh, bx, boltBaseY + 0.01f * scale + lift, bz, 0.068f * scale, 0.036f * scale, 0.068f * scale, spin, 0.92f, 0.94f, 0.98f, tex = TexId.SCREW_STEEL, metallic = 0.92f, roughness = 0.24f)
                             if (bolt.turnProgress > 0.05f) {
-                                shader.drawMesh(MeshLibrary.meshScrewThread, bx, ty + 0.145f * scale + lift, bz, 0.032f * scale, 0.08f * scale, 0.032f * scale, spin, 0.84f, 0.88f, 0.92f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                                shader.drawMesh(MeshLibrary.meshScrewThread, bx, boltBaseY - 0.025f * scale + lift, bz, 0.032f * scale, 0.08f * scale, 0.032f * scale, spin, 0.84f, 0.88f, 0.92f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
                             }
                             if (idx == repairWork.selectedScrewIndex && repairWork.screwsRemoved < 4) {
-                                shader.drawMesh(MeshLibrary.unitTorus, bx, ty + 0.175f * scale, bz, 0.095f * scale, 0.015f * scale, 0.095f * scale, 0f, 0.12f, 0.88f, 1.0f, 0.9f, blink * 0.7f)
+                                shader.drawMesh(MeshLibrary.unitTorus, bx, boltBaseY + 0.015f * scale, bz, 0.095f * scale, 0.015f * scale, 0.095f * scale, 0f, 0.12f, 0.88f, 1.0f, 0.9f, blink * 0.7f)
                             }
                         }
                     }
@@ -854,38 +1509,37 @@ object Model3dDrawer {
                         val px = trayX + 0.12f
                         val pz = trayZ + (i * 0.10f - 0.04f)
                         when (cmp.kind) {
-                            ComponentKind.CAPACITOR_470UF -> shader.drawMesh(MeshLibrary.meshCapacitorRadial, px, ty - 0.01f * scale, pz, 0.09f * scale, 0.11f * scale, 0.09f * scale, 22f, 0.32f, 0.26f, 0.24f, rotZ = 68f)
-                            ComponentKind.IC_WIFI_SOC -> shader.drawMesh(MeshLibrary.meshIcPackage, px, ty - 0.02f * scale, pz, 0.14f * scale, 0.04f * scale, 0.14f * scale, 15f, 0.35f, 0.35f, 0.35f, tex = TexId.IC_PACKAGE)
-                            else -> shader.drawMesh(MeshLibrary.meshResistorAxial, px, ty - 0.02f * scale, pz, 0.14f * scale, 0.04f * scale, 0.04f * scale, 18f, 0.5f, 0.5f, 0.5f, tex = TexId.RESISTOR_BANDS)
+                            ComponentKind.CAPACITOR_470UF -> {
+                                val glbCap = GlbAssetRegistry.getPcbCapacitorModel()
+                                if (glbCap != null) {
+                                    val tc = fitGlbBoxScale(glbCap, 0.068f * scale, 0.095f * scale, 0.068f * scale)
+                                    shader.drawGlbModel(glbCap, px, ty - 0.03f * scale, pz, tc, tc, tc, rotY = 22f, rotZ = 70f, tintR = 0.42f, tintG = 0.35f, tintB = 0.32f)
+                                } else shader.drawMesh(MeshLibrary.meshCapacitorRadial, px, ty - 0.01f * scale, pz, 0.07f * scale, 0.09f * scale, 0.07f * scale, 22f, 0.32f, 0.26f, 0.24f, rotZ = 68f)
+                            }
+                            ComponentKind.IC_WIFI_SOC -> {
+                                val glbIc = GlbAssetRegistry.getPcbIcModel()
+                                if (glbIc != null) {
+                                    val ti = fitGlbBoxScale(glbIc, 0.15f * scale, 0.035f * scale, 0.10f * scale)
+                                    shader.drawGlbModel(glbIc, px, ty - 0.03f * scale, pz, ti, ti, ti, rotY = 15f)
+                                } else shader.drawMesh(MeshLibrary.meshIcPackage, px, ty - 0.02f * scale, pz, 0.14f * scale, 0.04f * scale, 0.14f * scale, 15f, 0.35f, 0.35f, 0.35f, tex = TexId.IC_PACKAGE)
+                            }
+                            else -> {
+                                val glbRes = GlbAssetRegistry.getResistorModel()
+                                if (glbRes != null) {
+                                    val tr = fitGlbBoxScale(glbRes, 0.10f * scale, 0.024f * scale, 0.024f * scale)
+                                    shader.drawGlbModel(glbRes, px, ty - 0.03f * scale, pz, tr, tr, tr, rotY = 18f, tintR = 0.4f, tintG = 0.32f, tintB = 0.28f)
+                                } else shader.drawMesh(MeshLibrary.meshResistorAxial, px, ty - 0.02f * scale, pz, 0.11f * scale, 0.03f * scale, 0.03f * scale, 18f, 0.5f, 0.5f, 0.5f, tex = TexId.RESISTOR_BANDS)
+                            }
                         }
                     }
                 }
 
-                // Multi-Antenna Array matching RouterVariant (2, 4, or 6 Sculpted SMA Dipole Antennas)
-                val antTilt = (1f - signalQuality) * 42f
-                val antPositions = when (repairWork.routerVariant.antennaCount) {
-                    2 -> listOf(-0.42f, 0.42f)
-                    6 -> listOf(-0.60f, -0.36f, -0.12f, 0.12f, 0.36f, 0.60f)
-                    else -> listOf(-0.56f, -0.20f, 0.20f, 0.56f)
-                }
-                for ((idx, ax) in antPositions.withIndex()) {
-                    val tilt = if (idx % 2 == 0) antTilt else -antTilt
-                    shader.drawMesh(MeshLibrary.meshSmaAntenna, tx + ax * scale, ty + 0.42f * scale, tz - 0.44f * scale, 0.12f * scale, 0.68f * scale, 0.10f * scale, rotY, 0.12f, 0.14f, 0.20f, rotX = tilt, tex = TexId.PLASTIC_ROUGH)
-                    shader.drawMesh(MeshLibrary.unitCylinder, tx + ax * scale, ty + 0.11f * scale, tz - 0.44f * scale, 0.06f * scale, 0.07f * scale, 0.06f * scale, rotY, 0.88f, 0.72f, 0.22f, metallic = 0.92f)
-                }
-
-                // Glowing Status LEDs
-                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.36f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.08f, 0.95f, 0.52f, 1f, 0.85f)
-                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.12f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.0f, 0.85f, 1.0f, 1f, blink)
+                // Glowing Live Status LEDs synced to faultLed & signalQuality
+                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.36f * scale, ty + 0.06f * scale, tz + 0.44f * scale, 0.055f * scale, 0.045f * scale, 0.03f * scale, rotY, 0.08f, 0.95f, 0.52f, 1f, 0.85f)
+                shader.drawMesh(MeshLibrary.unitSphere, tx - 0.12f * scale, ty + 0.06f * scale, tz + 0.44f * scale, 0.055f * scale, 0.045f * scale, 0.03f * scale, rotY, 0.0f, 0.85f, 1.0f, 1f, blink)
                 val losEmissive = if (faultLed) blink else 0.05f
-                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.12f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.95f, 0.18f, 0.18f, 1f, losEmissive)
-                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.36f * scale, ty + 0.03f * scale, tz + 0.48f * scale, 0.07f * scale, 0.055f * scale, 0.035f * scale, rotY, 0.1f, 0.9f * signalQuality, 0.95f, 1f, 0.7f)
-
-                // Shrouded Color-Coded SC-APC Fiber, WAN & LAN RJ45 Ports
-                shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.42f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.14f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.1f, 0.8f, 0.35f)
-                shader.drawMesh(MeshLibrary.meshConnectorJst, tx - 0.18f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.16f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.15f, 0.55f, 0.95f)
-                shader.drawMesh(MeshLibrary.meshConnectorJst, tx + 0.06f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.16f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.95f, 0.72f, 0.15f)
-                shader.drawMesh(MeshLibrary.meshConnectorJst, tx + 0.30f * scale, ty - 0.06f * scale, tz + 0.46f * scale, 0.16f * scale, 0.09f * scale, 0.06f * scale, rotY, 0.95f, 0.72f, 0.15f)
+                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.12f * scale, ty + 0.06f * scale, tz + 0.44f * scale, 0.055f * scale, 0.045f * scale, 0.03f * scale, rotY, 0.95f, 0.18f, 0.18f, 1f, losEmissive)
+                shader.drawMesh(MeshLibrary.unitSphere, tx + 0.36f * scale, ty + 0.06f * scale, tz + 0.44f * scale, 0.055f * scale, 0.045f * scale, 0.03f * scale, rotY, 0.1f, 0.9f * signalQuality, 0.95f, 1f, 0.7f)
             }
         }
     }
@@ -935,25 +1589,35 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitCube, plugX + 0.08f * scale, ty + 0.185f * scale, tz, 0.12f * scale, 0.02f * scale, 0.34f * scale, rotY, 0.95f, 0.80f, 0.22f, metallic = 0.95f)
     }
 
+    fun fitGlbBoxScale(box: GlbModelData, maxW: Float, maxH: Float, maxD: Float): Float {
+        return minOf(maxW / box.sizeX, maxH / box.sizeY, maxD / box.sizeZ)
+    }
+
     fun drawVehicle3D(
         shader: GlShaderProgram,
         vehicle: VehicleType,
         x: Float,
         y: Float,
         z: Float,
-        rotY: Float = 0f
+        rotY: Float = 0f,
+        cargoUpgradeLevel: Int = 1
     ) {
         when (vehicle) {
             VehicleType.MOTORBIKE -> {
                 shader.drawMesh(MeshLibrary.unitCapsule, x, y + 0.42f, z, 0.42f, 0.38f, 1.35f, rotY, 0.10f, 0.42f, 0.86f, tex = TexId.PLASTIC_ROUGH)
                 shader.drawMesh(MeshLibrary.unitCylinder, x - 0.48f, y + 0.22f, z, 0.44f, 0.12f, 0.44f, rotY, 0.12f, 0.14f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
                 shader.drawMesh(MeshLibrary.unitCylinder, x + 0.48f, y + 0.22f, z, 0.44f, 0.12f, 0.44f, rotY, 0.12f, 0.14f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.38f, y + 0.74f, z, 0.38f, 0.32f, 0.42f, rotY, 0.96f, 0.78f, 0.18f, emissive = 0.25f)
+                val boxScale = 1f + (cargoUpgradeLevel - 1) * 0.16f
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.38f, y + 0.74f, z, 0.38f * boxScale, 0.32f * boxScale, 0.42f * boxScale, rotY, 0.96f, 0.78f, 0.18f, emissive = 0.25f)
             }
-            else -> {
+            VehicleType.FOOT -> {
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x, y + 0.24f, z, 0.54f, 0.42f, 0.34f, rotY, 0.12f, 0.52f, 0.86f, tex = TexId.FABRIC_WEAVE)
+            }
+            VehicleType.TECH_VAN -> {
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x, y + 0.52f, z, 1.95f, 0.96f, 1.05f, rotY, 0.10f, 0.36f, 0.76f, tex = TexId.BRUSHED_METAL, metallic = 0.6f)
                 shader.drawMesh(MeshLibrary.unitBeveledBox, x + 0.55f, y + 0.72f, z, 0.65f, 0.46f, 0.98f, rotY, 0.58f, 0.84f, 0.98f, 0.82f, roughness = 0.15f)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.15f, y + 1.10f, z, 1.35f, 0.20f, 0.84f, rotY, 0.96f, 0.78f, 0.18f, 1f, 0.35f, tex = TexId.CARDBOARD_BOX)
+                val rackScale = 1f + (cargoUpgradeLevel - 1) * 0.12f
+                shader.drawMesh(MeshLibrary.unitBeveledBox, x - 0.15f, y + 1.10f, z, 1.35f * rackScale, 0.20f, 0.84f * rackScale, rotY, 0.96f, 0.78f, 0.18f, 1f, 0.35f, tex = TexId.CARDBOARD_BOX)
                 shader.drawMesh(MeshLibrary.unitCylinder, x - 0.58f, y + 0.20f, z + 0.52f, 0.38f, 0.14f, 0.38f, rotY, 0.12f, 0.14f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
                 shader.drawMesh(MeshLibrary.unitCylinder, x + 0.58f, y + 0.20f, z + 0.52f, 0.38f, 0.14f, 0.38f, rotY, 0.12f, 0.14f, 0.16f, rotX = 90f, tex = TexId.RUBBER_CABLE)
             }
@@ -1061,23 +1725,38 @@ object Model3dDrawer {
             }
         }
 
-        // Animated passing Sedan Cars along exterior street (when graphicsQuality >= 1 or 1 car on Low)
+        // Animated passing individual vehicles split from low_poly_vehicle_mini_pack_7.glb
         val carCount = if (graphicsQuality == 0) 1 else 2
         val carColors = listOf(Triple(0.18f, 0.54f, 0.88f), Triple(0.84f, 0.26f, 0.24f))
         for (c in 0 until carCount) {
-            val zTravel = -12f + ((animTime * (2.6f + c * 0.9f) + c * 11f) % 24f)
+            val speed = 2.6f + c * 0.9f
+            val phase = animTime * speed + c * 11f
+            val loopIdx = (phase / 24f).toInt()
+            val zTravel = -12f + (phase % 24f)
             val cx = roadX + if (c == 0) -0.82f else 0.82f
             val dirZ = if (c == 0) zTravel else -zTravel
-            val yaw = if (c == 0) 270f else 90f
             if (!Asset3dManager.shouldCullExterior(graphicsQuality, cx, dirZ, camX, camZ)) {
-                val lod = Asset3dManager.computeLod(graphicsQuality, cx, dirZ, camX, camZ)
-                val col = carColors[c % carColors.size]
-                shader.drawMesh(Asset3dManager.getMesh("car_sedan", lod), cx, 0.46f, dirZ, 1.65f, 0.74f, 0.88f, yaw, col.first, col.second, col.third, metallic = 0.45f, roughness = 0.32f)
-                shader.drawMesh(MeshLibrary.unitCylinder, cx - 0.35f, 0.18f, dirZ + 0.45f, 0.28f, 0.12f, 0.28f, yaw, 0.10f, 0.12f, 0.15f, rotX = 90f)
-                shader.drawMesh(MeshLibrary.unitCylinder, cx + 0.35f, 0.18f, dirZ - 0.45f, 0.28f, 0.12f, 0.28f, yaw, 0.10f, 0.12f, 0.15f, rotX = 90f)
-                if (isNight || weather.rainIntensity > 0.4f) {
-                    val beamZ = dirZ + if (c == 0) 0.86f else -0.86f
-                    shader.drawMesh(MeshLibrary.unitSphere, cx, 0.38f, beamZ, 0.16f, 0.10f, 0.12f, 0f, 1.0f, 0.94f, 0.65f, 0.9f, 0.85f)
+                val glbVeh = GlbAssetRegistry.getVehiclePackModel(c + loopIdx * 2)
+                if (glbVeh != null) {
+                    val vs = fitGlbBoxScale(glbVeh, 1.05f, 1.08f, 2.15f)
+                    val vehYaw = if (c == 0) 0f else 180f // van.* models face +Z
+                    shader.drawGlbModel(glbVeh, cx, -0.02f, dirZ, vs, vs, vs, rotY = vehYaw)
+                    if (isNight || weather.rainIntensity > 0.4f) {
+                        val halfLen = glbVeh.sizeZ * vs * 0.5f
+                        val beamZ = dirZ + if (c == 0) halfLen else -halfLen
+                        shader.drawMesh(MeshLibrary.unitSphere, cx, 0.34f, beamZ, 0.16f, 0.10f, 0.12f, 0f, 1.0f, 0.94f, 0.65f, 0.9f, 0.85f)
+                    }
+                } else {
+                    val lod = Asset3dManager.computeLod(graphicsQuality, cx, dirZ, camX, camZ)
+                    val yaw = if (c == 0) 270f else 90f
+                    val col = carColors[c % carColors.size]
+                    shader.drawMesh(Asset3dManager.getMesh("car_sedan", lod), cx, 0.46f, dirZ, 1.65f, 0.74f, 0.88f, yaw, col.first, col.second, col.third, metallic = 0.45f, roughness = 0.32f)
+                    shader.drawMesh(MeshLibrary.unitCylinder, cx - 0.35f, 0.18f, dirZ + 0.45f, 0.28f, 0.12f, 0.28f, yaw, 0.10f, 0.12f, 0.15f, rotX = 90f)
+                    shader.drawMesh(MeshLibrary.unitCylinder, cx + 0.35f, 0.18f, dirZ - 0.45f, 0.28f, 0.12f, 0.28f, yaw, 0.10f, 0.12f, 0.15f, rotX = 90f)
+                    if (isNight || weather.rainIntensity > 0.4f) {
+                        val beamZ = dirZ + if (c == 0) 0.86f else -0.86f
+                        shader.drawMesh(MeshLibrary.unitSphere, cx, 0.38f, beamZ, 0.16f, 0.10f, 0.12f, 0f, 1.0f, 0.94f, 0.65f, 0.9f, 0.85f)
+                    }
                 }
             }
         }
@@ -1118,15 +1797,32 @@ object Model3dDrawer {
             }
         }
 
-        // Animated strolling neighborhood pedestrian on the front sidewalk
+        // Animated strolling neighborhood pedestrian on the front sidewalk (real character-large.glb + walk.glb)
         val pedZ = -4.5f + ((animTime * 1.15f) % 9.0f)
         val pedX = -hw - 1.10f
         if (!Asset3dManager.shouldCullExterior(graphicsQuality, pedX, pedZ, camX, camZ)) {
-            val stride = sin(animTime * 5.2f) * 18f
-            shader.drawMesh(MeshLibrary.meshLimbTapered, pedX - 0.08f, 0.28f, pedZ, 0.13f, 0.52f, 0.13f, 0f, 0.18f, 0.24f, 0.36f, rotX = stride)
-            shader.drawMesh(MeshLibrary.meshLimbTapered, pedX + 0.08f, 0.28f, pedZ, 0.13f, 0.52f, 0.13f, 0f, 0.18f, 0.24f, 0.36f, rotX = -stride)
-            shader.drawMesh(MeshLibrary.meshHumanTorso, pedX, 0.82f, pedZ, 0.38f, 0.52f, 0.24f, 0f, 0.16f, 0.62f, 0.88f, tex = TexId.FABRIC_WEAVE)
-            shader.drawMesh(MeshLibrary.meshHumanHead, pedX, 1.24f, pedZ, 0.26f, 0.28f, 0.26f, 0f, 0.90f, 0.73f, 0.59f, tex = TexId.SKIN_TONE)
+            val drewGlb = drawGlbCharacter3D(
+                shader = shader,
+                x = pedX,
+                y = 0f,
+                z = pedZ,
+                yaw = 0f,
+                animTime = animTime,
+                walkBlend = 1f,
+                pose = "idle",
+                matInstance = CharacterMaterialInstance(
+                    shirtR = 0.16f, shirtG = 0.62f, shirtB = 0.88f,
+                    pantsR = 0.18f, pantsG = 0.24f, pantsB = 0.36f
+                ),
+                scale = 0.50f
+            )
+            if (!drewGlb) {
+                val stride = sin(animTime * 5.2f) * 18f
+                shader.drawMesh(MeshLibrary.meshLimbTapered, pedX - 0.08f, 0.28f, pedZ, 0.13f, 0.52f, 0.13f, 0f, 0.18f, 0.24f, 0.36f, rotX = stride)
+                shader.drawMesh(MeshLibrary.meshLimbTapered, pedX + 0.08f, 0.28f, pedZ, 0.13f, 0.52f, 0.13f, 0f, 0.18f, 0.24f, 0.36f, rotX = -stride)
+                shader.drawMesh(MeshLibrary.meshHumanTorso, pedX, 0.82f, pedZ, 0.38f, 0.52f, 0.24f, 0f, 0.16f, 0.62f, 0.88f, tex = TexId.FABRIC_WEAVE)
+                shader.drawMesh(MeshLibrary.meshHumanHead, pedX, 1.24f, pedZ, 0.26f, 0.28f, 0.26f, 0f, 0.90f, 0.73f, 0.59f, tex = TexId.SKIN_TONE)
+            }
         }
     }
 }

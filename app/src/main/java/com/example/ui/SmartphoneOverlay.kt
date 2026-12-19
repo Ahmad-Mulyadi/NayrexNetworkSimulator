@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.*
 import com.example.ui.theme.*
 import com.example.viewmodel.GameViewModel
+import com.example.viewmodel.NanayQuestEngine
 
 private enum class RexmeApp(val label: String, val icon: ImageVector, val color: Color) {
     HOME("Home", Icons.Default.Apps, NayrexCyan),
@@ -445,7 +446,128 @@ private fun RexmeMessagesApp(state: GameState) {
 
 @Composable
 private fun RexmeContactsApp(state: GameState, vm: GameViewModel) {
+    val nq = state.nanayQuest
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (nq.isSecretDiscovered) {
+            item {
+                Surface(
+                    color = Color(0xFF28172B),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.2.dp, Color(0xFFF472B6).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                        .testTag("nanay_contact_card")
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Face3, contentDescription = "Nanay", tint = Color(0xFFF9A8D4), modifier = Modifier.size(22.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Nanay", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                Text("${nq.relationshipStage.label} • Pertemuan ${nq.meetingsCount}x", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF9A8D4))
+                            }
+                            Text("${nq.affection}%", style = MaterialTheme.typography.labelLarge, color = Color(0xFFFDE68A), fontWeight = FontWeight.Bold)
+                        }
+                        LinearProgressIndicator(
+                            progress = { (nq.affection / 100f).coerceIn(0f, 1f) },
+                            color = Color(0xFFF472B6),
+                            trackColor = Color(0xFF3E2444),
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                        )
+
+                        if (nq.highestCompletedChapter >= 5 || nq.isMarried) {
+                            Text("Bantuan Operasional Harian:", style = MaterialTheme.typography.labelSmall, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = { vm.performNanayAssist("admin") },
+                                    enabled = !nq.assistAdminDoneToday,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("nanay_assist_admin")
+                                ) { Text(if (nq.assistAdminDoneToday) "Admin ✓" else "Admin", fontSize = 10.sp) }
+                                OutlinedButton(
+                                    onClick = { vm.performNanayAssist("stock") },
+                                    enabled = !nq.assistStockDoneToday,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("nanay_assist_stock")
+                                ) { Text(if (nq.assistStockDoneToday) "Stok ✓" else "Stok", fontSize = 10.sp) }
+                                OutlinedButton(
+                                    onClick = { vm.performNanayAssist("customer") },
+                                    enabled = !nq.assistCustomerDoneToday,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("nanay_assist_customer")
+                                ) { Text(if (nq.assistCustomerDoneToday) "Tamu ✓" else "Tamu", fontSize = 10.sp) }
+                            }
+                        }
+
+                        if (!nq.isMarried && nq.highestCompletedChapter >= 5 && nq.relationshipStage == NanayRelationshipStage.DATING && nq.affection >= 80) {
+                            HorizontalDivider(color = Color(0xFF4C2952))
+                            Text("Persiapan Pernikahan:", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFDE68A), fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(1 to "Besok", 3 to "+3 Hari").forEach { (ofs, lbl) ->
+                                    val chosen = nq.weddingDateDay == state.day + ofs
+                                    FilterChip(
+                                        selected = chosen,
+                                        onClick = { vm.chooseWeddingDate(ofs) },
+                                        label = { Text(lbl, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                NanayQuestEngine.weddingVenueOptions.take(2).forEach { venue ->
+                                    FilterChip(
+                                        selected = nq.weddingVenue == venue,
+                                        onClick = { vm.chooseWeddingVenue(venue) },
+                                        label = { Text(venue.substringBefore(" "), fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                NanayQuestEngine.weddingInviteTargets.take(2).forEach { inv ->
+                                    FilterChip(
+                                        selected = inv in nq.weddingInvitesSent,
+                                        onClick = { vm.toggleWeddingInvite(inv) },
+                                        label = { Text(inv.substringBefore(" "), fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { vm.payWeddingBudget() },
+                                enabled = !nq.weddingBudgetPaid,
+                                colors = ButtonDefaults.buttonColors(containerColor = NayrexAmber, contentColor = NayrexOnAccent),
+                                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("wedding_budget_button")
+                            ) {
+                                Text(if (nq.weddingBudgetPaid) "Biaya Acara Lunas ✓" else "Siapkan Dana Acara (${formatRupiah(NanayQuestEngine.WEDDING_BUDGET_COST)})", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = { vm.launchWeddingCeremony() },
+                                enabled = nq.weddingPrepStage >= 2,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEC4899), contentColor = Color.White),
+                                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("launch_wedding_button")
+                            ) {
+                                Text("Mulai Upacara Pernikahan", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                            }
+                        } else if (nq.isMarried) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (nq.weddingPhotoUnlocked) "Foto Kenangan Tersimpan ♥ (Hari ${nq.marriedDay})" else "Menikah Hari ${nq.marriedDay}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFDE68A)
+                                )
+                                TextButton(onClick = {
+                                    val (_, entries) = NanayQuestEngine.buildCasualVisitDialogue(state)
+                                    vm.enqueueDialogueSequence(entries)
+                                }) {
+                                    Text("Sapa", color = Color(0xFFF9A8D4), fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item { Text("Tim Pegawai Nayrex (${state.employees.size})", style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright) }
         items(state.employees, key = { it.id }) { emp ->
             Row(

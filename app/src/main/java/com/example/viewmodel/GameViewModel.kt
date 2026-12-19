@@ -46,8 +46,18 @@ enum class ActiveModal {
     HOW_TO_PLAY,
     SETTINGS,
     FURNITURE_EDITOR,
-    INCOMING_CALL
+    INCOMING_CALL,
+    WEDDING_CUTSCENE,
+    SERVICE_NEGOTIATION,
+    EVENT_CHOICE
 }
+
+data class PendingDerrexWalkRequest(
+    val targetX: Float,
+    val targetZ: Float,
+    val facingYaw: Float,
+    val actionTag: String
+)
 
 class GameViewModel(
     private val saveRepository: SaveRepository,
@@ -82,8 +92,13 @@ class GameViewModel(
 
     private val _cameraYaw = MutableStateFlow(0f)
     private val _cameraZoom = MutableStateFlow(1.0f)
+    private val _cameraPanX = MutableStateFlow(0f)
+    private val _cameraPanZ = MutableStateFlow(0f)
     private val _cctvMode = MutableStateFlow(false)
     val cctvMode: StateFlow<Boolean> = _cctvMode.asStateFlow()
+
+    private val _serviceNegotiation = MutableStateFlow<ServiceNegotiationState?>(null)
+    val serviceNegotiation: StateFlow<ServiceNegotiationState?> = _serviceNegotiation.asStateFlow()
 
     private val _repairSignalQuality = MutableStateFlow(0.45f)
     private val _repairCoverOpen = MutableStateFlow(false)
@@ -94,10 +109,20 @@ class GameViewModel(
     private val _npcAgents = MutableStateFlow(defaultInitialNpcs())
     val npcAgents: StateFlow<List<NpcCustomerAgent>> = _npcAgents.asStateFlow()
 
+    private val _derrexWalkRequests = MutableSharedFlow<PendingDerrexWalkRequest>(extraBufferCapacity = 8)
+    val derrexWalkRequests: SharedFlow<PendingDerrexWalkRequest> = _derrexWalkRequests.asSharedFlow()
+
+    private val dialogueQueue = ArrayDeque<DialogueEntry>()
+    private var nanayVisitedDay: Int = 0
+    private var nanayWaitingCounterTriggered: Boolean = false
+    private var nanayDerrexWalkPending: Boolean = false
+
     private val _doorOpenAngle = MutableStateFlow(0f)
     private val _cameraFocusMode = MutableStateFlow(CameraFocusMode.DEFAULT)
     private val _lightningFlash = MutableStateFlow(0f)
     private var weatherTickCounter = 0
+    private var simSubTick = 0
+    private var npcSpawnCooldownTicks = 28
 
     private val _activePose = MutableStateFlow("idle")
     private val _selectedStationId = MutableStateFlow<String?>(null)
@@ -197,6 +222,8 @@ class GameViewModel(
         LiveWorkshopState(rws, npcs, doorAng, camFocus, flash)
     }
 
+    private val cameraPanCombine = combine(_cameraPanX, _cameraPanZ) { px, pz -> px to pz }
+
     private data class LiveWorkshopState(
         val rws: RepairWorkState,
         val npcs: List<NpcCustomerAgent>,
@@ -207,8 +234,9 @@ class GameViewModel(
 
     val renderSnapshot: StateFlow<RenderSceneSnapshot> = combine(
         baseRenderCombine,
-        liveWorkshopCombine
-    ) { arr, live ->
+        liveWorkshopCombine,
+        cameraPanCombine
+    ) { arr, live, pan ->
         val st = arr[0] as GameState
         val mode = arr[1] as GameSceneMode
         val fs = arr[2] as FieldSession?
@@ -239,6 +267,8 @@ class GameViewModel(
             weather = st.weather,
             activeOutageZone = st.activeOutageZone,
             vehicle = st.ownedVehicle,
+            effectiveVehicleSpeedBoost = st.effectiveVehicleSpeedBoost,
+            vehicleCargoLevel = st.vehicleLogistics.cargoUpgradeLevel,
             fieldTargetHouseIndex = fs?.houseIndex ?: 0,
             fieldZone = fs?.zone ?: ServiceZone.PERKAMPUNGAN,
             fieldLocationType = activeJob?.locationType ?: FieldLocationType.SIMPLE_HOUSE,
@@ -254,11 +284,16 @@ class GameViewModel(
             lightningFlash = live.flash,
             cameraYawOffset = yaw,
             cameraZoom = zoom,
+            cameraPanX = pan.first,
+            cameraPanZ = pan.second,
             cctvMode = cctv,
             graphicsQuality = sett.graphicsQuality,
             targetFps = sett.targetFps,
             activePose = pose,
-            selectedStationId = selStation
+            selectedStationId = selStation,
+            bannerInstalled = st.eventPolicy.bannerInstalled,
+            waitingRoutersCount = st.jobs.count { it.pickupMode == ServicePickupMode.DITINGGAL && it.status != JobStatus.COMPLETED },
+            waitingSeatLevel = st.waitingSeatLevel
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RenderSceneSnapshot())
 
@@ -304,9 +339,9 @@ class GameViewModel(
             while (true) {
                 val spd = _simSpeed.value.coerceIn(0, 3)
                 val waitMs = when (spd) {
-                    3 -> 320L
-                    2 -> 640L
-                    else -> 1250L
+                    3 -> 83L
+                    2 -> 125L
+                    else -> 250L
                 }
                 delay(waitMs)
                 val mode = _sceneMode.value
@@ -318,7 +353,11 @@ class GameViewModel(
                     _activeDialogue.value == null &&
                     !st.showEndOfDayReport
                 ) {
-                    advanceTimeTick()
+                    simSubTick++
+                    tickNpcCustomerAgents()
+                    if (simSubTick % 4 == 0) {
+                        advanceMinuteTick()
+                    }
                 }
             }
         }
@@ -332,9 +371,9 @@ class GameViewModel(
             shirtIndex = 0,
             hairIndex = 1,
             state = NpcState.INTERACTING,
-            x = -1.45f,
-            z = 0.82f,
-            yaw = 270f,
+            x = -2.17f,
+            z = 1.35f,
+            yaw = 90f,
             carryingRouter = true,
             paymentMethod = PaymentMethod.QRIS,
             amountDue = 250_000L,
@@ -351,8 +390,8 @@ class GameViewModel(
             shirtIndex = 2,
             hairIndex = 0,
             state = NpcState.WAITING,
-            x = -2.42f,
-            z = 2.45f,
+            x = -3.36f,
+            z = 2.25f,
             yaw = 90f,
             carryingRouter = false,
             paymentMethod = PaymentMethod.CASH,
@@ -364,10 +403,9 @@ class GameViewModel(
         )
     )
 
-    private fun advanceTimeTick() {
+    private fun advanceMinuteTick() {
         weatherTickCounter++
-        tickNpcCustomerAgents()
-        val lightningHit = _gameState.value.weather == WeatherType.STORM && Random.nextFloat() < 0.08f
+        val lightningHit = _gameState.value.weather == WeatherType.STORM && Random.nextFloat() < 0.04f
         if (lightningHit) {
             _lightningFlash.value = 1.0f
             audioManager.playSfx(SoundEffect.THUNDER)
@@ -378,7 +416,7 @@ class GameViewModel(
         }
 
         _gameState.update { st ->
-            val nextMin = st.minuteOfDay + 3
+            val nextMin = st.minuteOfDay + 1
             val updatedEmployees = st.employees.toMutableList()
             val updatedJobs = st.jobs.toMutableList()
             val updatedTx = st.transactions.toMutableList()
@@ -391,7 +429,7 @@ class GameViewModel(
 
             // Dynamic intra-day weather shifting
             var nextWeather = st.weather
-            if (weatherTickCounter % 18 == 0 && Random.nextFloat() < 0.42f) {
+            if (weatherTickCounter % 24 == 0 && Random.nextFloat() < 0.42f) {
                 nextWeather = when (st.weather) {
                     WeatherType.SUNNY -> if (Random.nextFloat() < 0.7f) WeatherType.CLOUDY else WeatherType.SUNNY
                     WeatherType.CLOUDY -> when (Random.nextInt(3)) {
@@ -456,6 +494,42 @@ class GameViewModel(
                 }
             }
 
+            // Dynamic Business Events: Price War (Day 2+), Rain Delivery (when raining), Power Outage / Flash Sale / Viral Review
+            var nextEventPolicy = st.eventPolicy
+            if (nextEventPolicy.priceWarEndDay > 0 && st.day > nextEventPolicy.priceWarEndDay) {
+                nextEventPolicy = nextEventPolicy.copy(
+                    priceWarEndDay = 0,
+                    priceMultiplier = 1.0f,
+                    priceWarResponse = "",
+                    activeEventBadge = if (nextEventPolicy.bannerInstalled) nextEventPolicy.bannerText else ""
+                )
+            }
+            if (nextEventPolicy.pendingEvent == null) {
+                if (nextWeather.rainIntensity >= 0.45f && !nextEventPolicy.rainDeliveryActive && nextEventPolicy.lastRainEventDay < st.day && st.minuteOfDay >= 8 * 60 + 20) {
+                    nextEventPolicy = nextEventPolicy.copy(
+                        lastRainEventDay = st.day,
+                        pendingEvent = buildDynamicEvent(DynamicEventKind.RAIN_DELIVERY_SERVICE, st.day)
+                    )
+                    updatedNotifs.add(0, "Event Hujan: Tawaran buka jasa antar-jemput router!")
+                } else if (st.day >= 2 && nextEventPolicy.lastDynamicEventDay < st.day && st.minuteOfDay == 10 * 60 + 15) {
+                    val pool = listOf(
+                        DynamicEventKind.COMPETITOR_PRICE_WAR,
+                        DynamicEventKind.SUPPLIER_FLASH_SALE,
+                        DynamicEventKind.VIRAL_LOCAL_REVIEW,
+                        DynamicEventKind.POWER_OUTAGE_GENSET,
+                        DynamicEventKind.FIBER_BACKBONE_SURGE,
+                        DynamicEventKind.COMPETITOR_OUTAGE_OPP,
+                        DynamicEventKind.CORPORATE_CONTRACT
+                    )
+                    val picked = pool[(st.day + st.reputation) % pool.size]
+                    nextEventPolicy = nextEventPolicy.copy(
+                        lastDynamicEventDay = st.day,
+                        pendingEvent = buildDynamicEvent(picked, st.day)
+                    )
+                    updatedNotifs.add(0, "Event Bisnis Baru: ${picked.title}!")
+                }
+            }
+
             // Staff progression slowed by harsh weather
             val weatherEff = nextWeather.efficiencyMultiplier
             for (i in updatedEmployees.indices) {
@@ -464,7 +538,7 @@ class GameViewModel(
                 val jIdx = updatedJobs.indexOfFirst { it.id == jobId && it.status != JobStatus.COMPLETED }
                 if (jIdx >= 0) {
                     val job = updatedJobs[jIdx]
-                    val stepProgress = (emp.speed / 100f) * 0.14f * (emp.morale / 85f) * weatherEff
+                    val stepProgress = (emp.speed / 100f) * 0.045f * (emp.morale / 85f) * weatherEff
                     val newProg = (job.progress + stepProgress).coerceAtMost(1f)
                     if (newProg >= 1f) {
                         updatedJobs[jIdx] = job.copy(status = JobStatus.COMPLETED, progress = 1f)
@@ -552,9 +626,11 @@ class GameViewModel(
                 transactions = updatedTx.take(45),
                 notifications = updatedNotifs.take(16),
                 showEndOfDayReport = triggerClosing || triggerOvertimeEnd,
-                lastClosingSummary = summary
+                lastClosingSummary = summary,
+                eventPolicy = nextEventPolicy
             )
         }
+        tryTriggerScheduledNanayArrival()
     }
 
     private data class NpcProfileSeed(
@@ -565,12 +641,63 @@ class GameViewModel(
         val heightFactor: Float
     )
 
-    private fun tickNpcCustomerAgents() {
-        val hw = _gameState.value.officeLevel.halfWidth
+    private fun movePointTowards(
+        x: Float,
+        z: Float,
+        tx: Float,
+        tz: Float,
+        step: Float
+    ): Triple<Float, Float, Boolean> {
+        val dx = tx - x
+        val dz = tz - z
+        val dist = kotlin.math.hypot(dx, dz)
+        if (dist <= step) return Triple(tx, tz, true)
+        return Triple(x + (dx / dist) * step, z + (dz / dist) * step, false)
+    }
+
+    fun tickNpcCustomerAgents() {
+        val stNow = _gameState.value
+        val hw = stNow.officeLevel.halfWidth
         val doorX = -hw + 0.05f
         val doorZ = 0.20f
+        val aisleX = (-hw + 1.45f).coerceAtMost(-2.65f)
         val prevDoorOpen = _doorOpenAngle.value > 5f
         var doorNeedsOpen = false
+
+        val counter = stNow.furniture.firstOrNull { it.type == FurnitureType.CASHIER_COUNTER }
+        val radC = Math.toRadians((counter?.rotationDeg ?: 90).toDouble()).toFloat()
+        val counterDirX = sin(radC)
+        val counterDirZ = cos(radC)
+        val counterFrontX = (counter?.gridX ?: -1.35f) - counterDirX * 0.82f
+        val counterFrontZ = (counter?.gridZ ?: 1.35f) - counterDirZ * 0.82f
+        val counterSlot1X = counterFrontX - counterDirX * 0.85f
+        val counterSlot1Z = counterFrontZ - counterDirZ * 0.85f
+        val counterCustomerYaw = (counter?.rotationDeg ?: 90).toFloat()
+
+        val chairs = stNow.furniture.firstOrNull { it.type == FurnitureType.WAITING_CHAIRS }
+        val radW = Math.toRadians((chairs?.rotationDeg ?: 90).toDouble()).toFloat()
+        val chairBaseX = (chairs?.gridX ?: -3.72f) + sin(radW) * 0.34f
+        val chairBaseZ = (chairs?.gridZ ?: 2.25f) + cos(radW) * 0.34f
+        val chairPerpX = -cos(radW)
+        val chairPerpZ = sin(radW)
+        val chairYaw = (chairs?.rotationDeg ?: 90).toFloat()
+        val maxSeats = (3 + (stNow.waitingSeatLevel - 1)).coerceIn(3, 5)
+
+        val hasStandingFan = stNow.furniture.any { it.type == FurnitureType.STANDING_FAN }
+        val patienceDrainRate = when {
+            hasStandingFan && stNow.waitingSeatLevel >= 2 -> 0.55f
+            hasStandingFan -> 0.72f
+            stNow.waitingSeatLevel >= 2 -> 0.80f
+            else -> 1.0f
+        }
+
+        val hasCashierEmployee = stNow.employees.any {
+            (it.role == EmployeeRole.CASHIER || it.role == EmployeeRole.ADMIN) && it.assignedJobId == null
+        }
+        val playerServingCounter = _activeModal.value == ActiveModal.CASHIER ||
+            _activeModal.value == ActiveModal.SERVICE_NEGOTIATION ||
+            _activePose.value == "cashier"
+        val hasServerOnDuty = hasCashierEmployee || playerServingCounter
 
         val list = _npcAgents.value.toMutableList()
         val visitorSeeds = listOf(
@@ -583,89 +710,382 @@ class GameViewModel(
             NpcProfileSeed("Mas Tegar", false, NpcOutfitStyle.CASUAL, NpcAgeGroup.YOUNG, 1.02f)
         )
 
-        // Spawn arriving customer occasionally if fewer than 3 inside
-        if (list.size < 3 && _gameState.value.minuteOfDay < 16 * 60 + 40 && Random.nextFloat() < 0.24f) {
-            val seed = visitorSeeds.random()
-            val amt = listOf(185_000L, 250_000L, 295_000L).random()
-            list += NpcCustomerAgent(
-                id = nextId("npc"),
-                name = seed.name,
-                isFemale = seed.isFemale,
-                shirtIndex = Random.nextInt(0, 5),
-                hairIndex = Random.nextInt(0, 3),
-                state = NpcState.ARRIVING,
-                x = -hw - 1.45f,
-                z = doorZ,
-                yaw = 90f,
-                carryingRouter = Random.nextFloat() < 0.55f,
-                paymentMethod = if (Random.nextFloat() < 0.55f) PaymentMethod.QRIS else PaymentMethod.CASH,
-                amountDue = amt,
-                intentRepair = Random.nextFloat() < 0.5f,
-                outfitStyle = seed.outfit,
-                ageGroup = seed.age,
-                heightFactor = seed.heightFactor,
-                isSpeaking = false
-            )
+        // Realistic arrival pacing: up to 5 active NPCs (2 queue + up to 3-5 seated overflow)
+        val maxActiveNpcs = (2 + maxSeats).coerceAtMost(6)
+        npcSpawnCooldownTicks = (npcSpawnCooldownTicks - 1).coerceAtLeast(0)
+        if (npcSpawnCooldownTicks <= 0 && list.size < maxActiveNpcs && stNow.minuteOfDay < 16 * 60 + 45) {
+            if (Random.nextFloat() < 0.28f) {
+                npcSpawnCooldownTicks = Random.nextInt(26, 44)
+            } else {
+                val burst = if (list.size < 2 && Random.nextFloat() < 0.35f) 2 else 1
+                val toAdd = burst.coerceAtMost(maxActiveNpcs - list.size)
+                repeat(toAdd) { idxOffset ->
+                    val seed = visitorSeeds.random()
+                    val baseAmt = listOf(185_000L, 250_000L, 295_000L, 340_000L).random()
+                    val isRepair = Random.nextFloat() < 0.55f
+                    val adjAmt = (baseAmt * stNow.eventPolicy.priceMultiplier).toLong().coerceAtLeast(100_000L)
+                    val maxP = if (hasStandingFan) 210 else 165
+                    list += NpcCustomerAgent(
+                        id = nextId("npc"),
+                        name = seed.name,
+                        isFemale = seed.isFemale,
+                        shirtIndex = Random.nextInt(0, 5),
+                        hairIndex = Random.nextInt(0, 3),
+                        state = NpcState.ARRIVING,
+                        x = -hw - 1.55f - idxOffset * 0.68f,
+                        z = doorZ,
+                        yaw = 90f,
+                        carryingRouter = isRepair || Random.nextFloat() < 0.45f,
+                        paymentMethod = if (Random.nextFloat() < 0.55f) PaymentMethod.QRIS else PaymentMethod.CASH,
+                        amountDue = adjAmt,
+                        intentRepair = isRepair,
+                        outfitStyle = seed.outfit,
+                        ageGroup = seed.age,
+                        heightFactor = seed.heightFactor,
+                        isSpeaking = false,
+                        queueSlot = -1,
+                        patience = 100,
+                        maxPatienceTicks = maxP,
+                        bubbleText = "",
+                        bubbleTimerTicks = 0
+                    )
+                }
+                val demandFaster = if (stNow.eventPolicy.bannerInstalled || stNow.eventPolicy.rainDeliveryActive) 0.85f else 1.0f
+                npcSpawnCooldownTicks = (Random.nextInt(40, 82) * demandFaster).toInt().coerceAtLeast(24)
+            }
+        }
+
+        // Helper to resolve seat coordinates strictly along waiting wall span
+        fun seatCoords(idx: Int): Pair<Float, Float> {
+            val clamped = idx.coerceIn(0, maxSeats - 1)
+            val halfSpan = 0.34f * (maxSeats - 1).coerceAtLeast(1)
+            val offset = (clamped * 0.68f) - halfSpan
+            val maxShift = 0.92f
+            val finalOffset = offset.coerceIn(-maxShift, maxShift)
+            return (chairBaseX + chairPerpX * finalOffset) to (chairBaseZ + chairPerpZ * finalOffset)
+        }
+
+        // Promote queue slots cleanly: ensure non-Nanay INTERACTING/TRANSACTION/WAITING fill slots 0 and 1
+        var slot0Owner = list.firstOrNull { !it.isNanaySpecial && !it.angryLeaving && it.queueSlot == 0 && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }?.id
+        var slot1Owner = list.firstOrNull { !it.isNanaySpecial && !it.angryLeaving && it.queueSlot == 1 && (it.state == NpcState.INTERACTING || it.state == NpcState.WAITING) }?.id
+        if (slot0Owner == null && slot1Owner != null) {
+            val pIdx = list.indexOfFirst { it.id == slot1Owner }
+            if (pIdx >= 0) {
+                val p = list[pIdx]
+                list[pIdx] = p.copy(queueSlot = 0, waitTicks = 0)
+                slot0Owner = p.id
+                slot1Owner = null
+            }
+        }
+        if (slot0Owner == null) {
+            val nextSeated = list.indexOfFirst { !it.isNanaySpecial && !it.angryLeaving && it.state == NpcState.WAITING }
+            if (nextSeated >= 0) {
+                val p = list[nextSeated]
+                list[nextSeated] = p.copy(queueSlot = 0, waitTicks = 0)
+                slot0Owner = p.id
+            }
+        }
+        if (slot1Owner == null && slot0Owner != null) {
+            val nextSeated = list.indexOfFirst { !it.isNanaySpecial && !it.angryLeaving && it.id != slot0Owner && it.state == NpcState.WAITING && it.queueSlot != 0 }
+            if (nextSeated >= 0) {
+                val p = list[nextSeated]
+                list[nextSeated] = p.copy(queueSlot = 1)
+                slot1Owner = p.id
+            }
         }
 
         val iterator = list.listIterator()
+        var angryWalkOutsAdded = 0
+        var angryRepLoss = 0
+        val angryNames = mutableListOf<String>()
+
         while (iterator.hasNext()) {
-            val npc = iterator.next()
+            val raw = iterator.next()
+            val nextBubbleTimer = (raw.bubbleTimerTicks - 1).coerceAtLeast(0)
+            val npc = if (nextBubbleTimer == 0 && raw.bubbleText.isNotBlank() && !raw.angryLeaving) {
+                raw.copy(bubbleText = "", bubbleTimerTicks = 0)
+            } else {
+                raw.copy(bubbleTimerTicks = nextBubbleTimer)
+            }
+
             when (npc.state) {
                 NpcState.ARRIVING -> {
-                    val nx = (npc.x + 0.45f).coerceAtMost(doorX - 0.12f)
-                    if (nx >= doorX - 0.35f) {
+                    val (nx, nz, reachedDoor) = movePointTowards(npc.x, npc.z, doorX + 0.08f, doorZ, 0.16f)
+                    if (nx >= doorX - 0.55f) doorNeedsOpen = true
+                    if (reachedDoor) {
                         doorNeedsOpen = true
-                        iterator.set(npc.copy(x = doorX + 0.12f, z = doorZ, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, state = NpcState.ENTERING, isSpeaking = false))
+                        val greet = if (!npc.isNanaySpecial) "Permisi, buka ya?" else ""
+                        iterator.set(
+                            npc.copy(
+                                x = nx,
+                                z = nz,
+                                yaw = 90f,
+                                walkPhase = npc.walkPhase + 0.6f,
+                                state = NpcState.ENTERING,
+                                isSpeaking = false,
+                                bubbleText = greet,
+                                bubbleTimerTicks = if (greet.isNotBlank()) 10 else 0
+                            )
+                        )
                     } else {
-                        iterator.set(npc.copy(x = nx, z = doorZ, yaw = 90f, walkPhase = npc.walkPhase + 1.4f, isSpeaking = false))
+                        iterator.set(npc.copy(x = nx, z = nz, yaw = 90f, walkPhase = npc.walkPhase + 0.6f, isSpeaking = false))
                     }
                 }
                 NpcState.ENTERING -> {
-                    doorNeedsOpen = true
-                    val nextX = npc.x + 0.48f
-                    if (nextX >= -hw + 1.35f) {
-                        val counterFree = list.none { it.id != npc.id && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }
-                        if (counterFree) {
-                            iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0, isSpeaking = true))
-                        } else {
-                            val waitSlot = list.count { it.id != npc.id && it.state == NpcState.WAITING }
-                            val seatZ = (2.15f + waitSlot * 0.55f).coerceAtMost(2.95f)
-                            iterator.set(npc.copy(x = -2.42f, z = seatZ, yaw = 90f, state = NpcState.WAITING, waitTicks = 0, isSpeaking = false))
+                    if (npc.x < doorX + 0.65f) doorNeedsOpen = true
+                    val slot0Taken = !npc.isNanaySpecial && list.any { it.id != npc.id && !it.isNanaySpecial && !it.angryLeaving && it.queueSlot == 0 && it.state != NpcState.LEAVING }
+                    val slot1Taken = !npc.isNanaySpecial && list.any { it.id != npc.id && !it.isNanaySpecial && !it.angryLeaving && it.queueSlot == 1 && it.state != NpcState.LEAVING }
+                    val assignedSlot = when {
+                        npc.isNanaySpecial -> 0
+                        !slot0Taken -> 0
+                        !slot1Taken -> 1
+                        else -> -1
+                    }
+                    val waitIdx = list.count { it.id != npc.id && it.state == NpcState.WAITING && it.queueSlot == -1 }
+                    val (seatX, seatZ) = seatCoords(waitIdx)
+                    val (destX, destZ) = when (assignedSlot) {
+                        0 -> counterFrontX to counterFrontZ
+                        1 -> counterSlot1X to counterSlot1Z
+                        else -> seatX to seatZ
+                    }
+
+                    val reachedAisle = npc.x >= aisleX - 0.12f
+                    val (nx, nz, arrived) = if (!reachedAisle) {
+                        val stepAisle = movePointTowards(npc.x, npc.z, aisleX, doorZ + 0.15f, 0.17f)
+                        Triple(stepAisle.first, stepAisle.second, false)
+                    } else {
+                        movePointTowards(npc.x, npc.z, destX, destZ, 0.16f)
+                    }
+                    val moveYaw = Math.toDegrees(kotlin.math.atan2((nx - npc.x).toDouble(), (nz - npc.z).toDouble())).toFloat()
+                        .let { if (kotlin.math.hypot(nx - npc.x, nz - npc.z) > 0.01f) ((it + 360f) % 360f) else npc.yaw }
+
+                    if (arrived) {
+                        when (assignedSlot) {
+                            0 -> {
+                                val ask = if (!npc.isNanaySpecial) {
+                                    if (npc.intentRepair) "Mau servis router, Mas!" else "Mau bayar WiFi ya."
+                                } else ""
+                                iterator.set(
+                                    npc.copy(
+                                        x = counterFrontX,
+                                        z = counterFrontZ,
+                                        yaw = counterCustomerYaw,
+                                        state = NpcState.INTERACTING,
+                                        queueSlot = 0,
+                                        waitTicks = 0,
+                                        isSpeaking = true,
+                                        bubbleText = ask,
+                                        bubbleTimerTicks = if (ask.isNotBlank()) 18 else 0
+                                    )
+                                )
+                            }
+                            1 -> {
+                                iterator.set(
+                                    npc.copy(
+                                        x = counterSlot1X,
+                                        z = counterSlot1Z,
+                                        yaw = counterCustomerYaw,
+                                        state = NpcState.WAITING,
+                                        queueSlot = 1,
+                                        waitTicks = 0,
+                                        isSpeaking = false,
+                                        bubbleText = "Saya antri di belakang.",
+                                        bubbleTimerTicks = 12
+                                    )
+                                )
+                            }
+                            else -> {
+                                iterator.set(
+                                    npc.copy(
+                                        x = seatX,
+                                        z = seatZ,
+                                        yaw = chairYaw,
+                                        state = NpcState.WAITING,
+                                        queueSlot = -1,
+                                        waitTicks = 0,
+                                        isSpeaking = false,
+                                        bubbleText = "Duduk dulu ya, ramai.",
+                                        bubbleTimerTicks = 12
+                                    )
+                                )
+                            }
                         }
                     } else {
-                        iterator.set(npc.copy(x = nextX, z = 0.48f, yaw = 72f, walkPhase = npc.walkPhase + 1.4f, isSpeaking = false))
+                        iterator.set(npc.copy(x = nx, z = nz, yaw = moveYaw, walkPhase = npc.walkPhase + 0.6f, queueSlot = assignedSlot, isSpeaking = false))
                     }
                 }
                 NpcState.WAITING -> {
-                    val counterFree = list.none { it.id != npc.id && (it.state == NpcState.INTERACTING || it.state == NpcState.TRANSACTION) }
-                    if (counterFree && npc.waitTicks >= 2) {
-                        iterator.set(npc.copy(x = -1.42f, z = 0.82f, yaw = 270f, state = NpcState.INTERACTING, waitTicks = 0, isSpeaking = true))
+                    if (npc.isNanaySpecial && npc.nanayActivity == NanayActivityMode.WAITING_SEATED) {
+                        val stayIdle = stNow.nanayQuest.highestCompletedChapter >= 5 && npc.waitTicks > 40
+                        if (stayIdle) {
+                            val partnerAct = listOf(
+                                NanayActivityMode.HELPING_OFFICE_ADMIN,
+                                NanayActivityMode.CHECKING_STOCK,
+                                NanayActivityMode.HELPING_CUSTOMERS,
+                                NanayActivityMode.RESTING_IN_OFFICE
+                            )[(stNow.minuteOfDay / 18) % 4]
+                            iterator.set(npc.copy(nanayActivity = partnerAct, waitTicks = 0))
+                        } else {
+                            iterator.set(npc.copy(yaw = chairYaw, waitTicks = npc.waitTicks + 1, isSpeaking = false))
+                        }
                     } else {
-                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1, isSpeaking = false))
+                        val nextTicks = npc.waitTicks + 1
+                        // Slower patience drain while seated than standing
+                        val seatBonus = if (npc.queueSlot == -1) 0.65f else 0.90f
+                        val drained = (100f - (nextTicks * patienceDrainRate * seatBonus * 100f / npc.maxPatienceTicks.coerceAtLeast(60))).toInt().coerceIn(0, 100)
+                        if (drained <= 0 && !npc.isNanaySpecial) {
+                            angryWalkOutsAdded++
+                            angryRepLoss += 3
+                            angryNames += npc.name
+                            iterator.set(
+                                npc.copy(
+                                    state = NpcState.LEAVING,
+                                    queueSlot = -1,
+                                    patience = 0,
+                                    angryLeaving = true,
+                                    bubbleText = "Kelamaan! Saya pergi dulu.",
+                                    bubbleTimerTicks = 22,
+                                    isSpeaking = false
+                                )
+                            )
+                        } else if (npc.queueSlot == 0) {
+                            val (nx, nz, arrived) = movePointTowards(npc.x, npc.z, counterFrontX, counterFrontZ, 0.16f)
+                            val moveYaw = Math.toDegrees(kotlin.math.atan2((nx - npc.x).toDouble(), (nz - npc.z).toDouble())).toFloat()
+                                .let { if (kotlin.math.hypot(nx - npc.x, nz - npc.z) > 0.01f) ((it + 360f) % 360f) else counterCustomerYaw }
+                            if (arrived) {
+                                val ask = if (npc.intentRepair) "Giliran saya, mau servis!" else "Giliran saya bayar WiFi."
+                                iterator.set(
+                                    npc.copy(
+                                        x = counterFrontX, z = counterFrontZ, yaw = counterCustomerYaw,
+                                        state = NpcState.INTERACTING, waitTicks = 0, patience = drained,
+                                        isSpeaking = true, bubbleText = ask, bubbleTimerTicks = 16
+                                    )
+                                )
+                            } else {
+                                iterator.set(npc.copy(x = nx, z = nz, yaw = moveYaw, walkPhase = npc.walkPhase + 0.55f, waitTicks = nextTicks, patience = drained, isSpeaking = false))
+                            }
+                        } else if (npc.queueSlot == 1) {
+                            val (nx, nz, arrived) = movePointTowards(npc.x, npc.z, counterSlot1X, counterSlot1Z, 0.15f)
+                            val warnText = if (drained < 35 && npc.bubbleTimerTicks <= 0) "Masih lama ya, Mas?" else npc.bubbleText
+                            val warnTimer = if (drained < 35 && npc.bubbleTimerTicks <= 0) 14 else npc.bubbleTimerTicks
+                            iterator.set(
+                                npc.copy(
+                                    x = nx, z = nz, yaw = counterCustomerYaw,
+                                    walkPhase = if (arrived) 0f else npc.walkPhase + 0.45f,
+                                    waitTicks = nextTicks, patience = drained,
+                                    bubbleText = warnText, bubbleTimerTicks = warnTimer,
+                                    isSpeaking = false
+                                )
+                            )
+                        } else {
+                            val warnText = if (drained < 30 && npc.bubbleTimerTicks <= 0) "Capek nunggu nih..." else npc.bubbleText
+                            val warnTimer = if (drained < 30 && npc.bubbleTimerTicks <= 0) 14 else npc.bubbleTimerTicks
+                            iterator.set(
+                                npc.copy(
+                                    yaw = chairYaw, waitTicks = nextTicks, patience = drained,
+                                    bubbleText = warnText, bubbleTimerTicks = warnTimer,
+                                    isSpeaking = false
+                                )
+                            )
+                        }
                     }
                 }
                 NpcState.INTERACTING -> {
-                    if (npc.waitTicks == 1) {
-                        val line = if (npc.intentRepair) {
-                            "Permisi Mas Derrex, saya ${npc.name}, mau servis router ini dan bayar tagihan."
+                    if (npc.isNanaySpecial) {
+                        // Preserve Secret Quest Nanay & Derrex logic strictly (never show comic bubble over Nanay)
+                        if (!nanayWaitingCounterTriggered) {
+                            nanayWaitingCounterTriggered = true
+                            val cashierEmp = stNow.employees.firstOrNull {
+                                (it.role == EmployeeRole.CASHIER || it.role == EmployeeRole.ADMIN) && it.assignedJobId == null
+                            }
+                            if (cashierEmp != null) {
+                                val callMsg = "${cashierEmp.name}: Kak Nanay sudah di konter & menunggu di kursi tunggu! Mas Derrex dipanggil ke depan."
+                                postBanner(callMsg)
+                                _gameState.update { st ->
+                                    st.copy(notifications = (listOf(callMsg) + st.notifications).take(16))
+                                }
+                                audioManager.speakDialogue("Selamat datang Kak Nanay! Sebentar ya, saya panggilkan Mas Derrex.", "customer_female")
+                            } else {
+                                postBanner("Nanay datang di konter depan! Derrex berjalan menyambut...")
+                            }
+                            requestDerrexWalkToCounter(counter)
+                        }
+                        if (hasCashierEmployee && chairs != null && nanayDerrexWalkPending) {
+                            val (sx, sz, arrivedChair) = movePointTowards(npc.x, npc.z, chairBaseX, chairBaseZ, 0.14f)
+                            if (arrivedChair) {
+                                iterator.set(npc.copy(x = chairBaseX, z = chairBaseZ, yaw = chairYaw, state = NpcState.WAITING, nanayActivity = NanayActivityMode.WAITING_SEATED, waitTicks = npc.waitTicks + 1, isSpeaking = false, bubbleText = ""))
+                            } else {
+                                iterator.set(npc.copy(x = sx, z = sz, yaw = chairYaw, waitTicks = npc.waitTicks + 1, isSpeaking = false, bubbleText = ""))
+                            }
+                        } else if (stNow.nanayQuest.highestCompletedChapter >= 5 && npc.waitTicks > 24 && _activeDialogue.value == null) {
+                            val partnerAct = listOf(
+                                NanayActivityMode.HELPING_OFFICE_ADMIN,
+                                NanayActivityMode.CHECKING_STOCK,
+                                NanayActivityMode.HELPING_CUSTOMERS,
+                                NanayActivityMode.RESTING_IN_OFFICE
+                            )[(stNow.minuteOfDay / 18) % 4]
+                            val (tx, tz, targetYaw) = partnerStationTarget(stNow, partnerAct)
+                            val (px, pz, arrivedStation) = movePointTowards(npc.x, npc.z, tx, tz, 0.14f)
+                            iterator.set(npc.copy(x = px, z = pz, yaw = if (arrivedStation) targetYaw else npc.yaw, walkPhase = if (arrivedStation) 0f else npc.walkPhase + 0.5f, nanayActivity = partnerAct, waitTicks = npc.waitTicks + 1, isSpeaking = false, bubbleText = ""))
                         } else {
-                            "Halo kasir Nayrex! Saya ${npc.name}, mau bayar langganan WiFi bulan ini."
+                            iterator.set(npc.copy(yaw = counterCustomerYaw, waitTicks = npc.waitTicks + 1, isSpeaking = _activeDialogue.value != null, bubbleText = ""))
                         }
-                        postBanner("${npc.name} di Konter Kasir: $line")
-                        if (_sceneMode.value == GameSceneMode.OFFICE_25D &&
-                            _activeModal.value == ActiveModal.NONE &&
-                            _activeDialogue.value == null &&
-                            _lastJobGrade.value == null &&
-                            !_gameState.value.showEndOfDayReport
-                        ) {
-                            audioManager.speakDialogue(line, if (npc.isFemale) "customer_female" else "customer_male")
-                        }
-                    }
-                    if (npc.waitTicks >= 4) {
-                        iterator.set(npc.copy(state = NpcState.TRANSACTION, waitTicks = 0, isSpeaking = false))
                     } else {
-                        iterator.set(npc.copy(waitTicks = npc.waitTicks + 1, isSpeaking = true))
+                        val nextTicks = npc.waitTicks + 1
+                        val isPausedByBargain = _activeModal.value == ActiveModal.SERVICE_NEGOTIATION && _serviceNegotiation.value?.npcId == npc.id
+                        val drained = if (isPausedByBargain) npc.patience else (100f - (nextTicks * patienceDrainRate * 100f / npc.maxPatienceTicks.coerceAtLeast(60))).toInt().coerceIn(0, 100)
+
+                        if (nextTicks == 2) {
+                            val line = if (npc.intentRepair) {
+                                "Permisi Mas Derrex, saya ${npc.name}, mau servis router ini dan bayar tagihan."
+                            } else {
+                                "Halo kasir Nayrex! Saya ${npc.name}, mau bayar langganan WiFi bulan ini."
+                            }
+                            postBanner("${npc.name} di Konter Kasir: $line")
+                            if (_sceneMode.value == GameSceneMode.OFFICE_25D &&
+                                _activeModal.value == ActiveModal.NONE &&
+                                _activeDialogue.value == null &&
+                                _lastJobGrade.value == null &&
+                                !stNow.showEndOfDayReport
+                            ) {
+                                audioManager.speakDialogue(line, if (npc.isFemale) "customer_female" else "customer_male")
+                            }
+                        }
+
+                        if (drained <= 0) {
+                            angryWalkOutsAdded++
+                            angryRepLoss += 4
+                            angryNames += npc.name
+                            iterator.set(
+                                npc.copy(
+                                    state = NpcState.LEAVING,
+                                    queueSlot = -1,
+                                    patience = 0,
+                                    angryLeaving = true,
+                                    bubbleText = "Aduh lama banget, batal!",
+                                    bubbleTimerTicks = 24,
+                                    isSpeaking = false
+                                )
+                            )
+                        } else if (!hasServerOnDuty) {
+                            val bText = when {
+                                drained < 28 -> "Halo? Ada orang di kasir?"
+                                nextTicks % 24 == 0 -> "Mas, tolong layani dulu ya!"
+                                else -> npc.bubbleText.ifBlank { if (npc.intentRepair) "Mau servis router, bisa?" else "Mau bayar tagihan WiFi." }
+                            }
+                            val bTimer = if (drained < 28 || nextTicks % 24 == 0 || npc.bubbleText.isBlank()) 18 else npc.bubbleTimerTicks
+                            if (nextTicks > 0 && nextTicks % 28 == 0) {
+                                postBanner("${npc.name} menunggu di Konter Kasir! Buka Kasir atau rekrut Admin Kasir.")
+                            }
+                            iterator.set(npc.copy(yaw = counterCustomerYaw, waitTicks = nextTicks, patience = drained, isSpeaking = true, bubbleText = bText, bubbleTimerTicks = bTimer))
+                        } else if (!isPausedByBargain && nextTicks >= 10 && !npc.intentRepair) {
+                            iterator.set(npc.copy(yaw = counterCustomerYaw, state = NpcState.TRANSACTION, waitTicks = 0, patience = drained, isSpeaking = false, bubbleText = "Terima kasih, saya bayar ya!", bubbleTimerTicks = 12))
+                        } else if (!isPausedByBargain && nextTicks >= 14 && npc.intentRepair && hasCashierEmployee && !playerServingCounter) {
+                            // Cashier employee can only handle billing smoothly; repair customers wait briefly for negotiation
+                            iterator.set(npc.copy(yaw = counterCustomerYaw, state = NpcState.TRANSACTION, waitTicks = 0, patience = drained, isSpeaking = false, bubbleText = "Oke, dibantu admin ya!", bubbleTimerTicks = 12))
+                        } else {
+                            iterator.set(npc.copy(yaw = counterCustomerYaw, waitTicks = nextTicks, patience = drained, isSpeaking = true))
+                        }
                     }
                 }
                 NpcState.TRANSACTION -> {
@@ -701,30 +1121,111 @@ class GameViewModel(
                             )
                         }
                     }
-                    if (npc.waitTicks >= 2) {
-                        iterator.set(npc.copy(state = NpcState.LEAVING, carryingRouter = false, z = doorZ, yaw = 270f, waitTicks = 0, isSpeaking = false))
+                    if (npc.waitTicks >= 5) {
+                        iterator.set(
+                            npc.copy(
+                                state = NpcState.LEAVING,
+                                queueSlot = -1,
+                                carryingRouter = false,
+                                waitTicks = 0,
+                                isSpeaking = false,
+                                bubbleText = "Makasih Mas Derrex!",
+                                bubbleTimerTicks = 14
+                            )
+                        )
                     } else {
                         iterator.set(npc.copy(waitTicks = npc.waitTicks + 1, isSpeaking = false))
                     }
                 }
                 NpcState.LEAVING -> {
-                    val nx = npc.x - 0.52f
+                    val pastAisle = npc.x <= aisleX + 0.15f && kotlin.math.abs(npc.z - doorZ) < 0.35f
+                    val (nx, nz, exited) = if (!pastAisle && npc.x > doorX + 0.25f) {
+                        val stepAisle = movePointTowards(npc.x, npc.z, aisleX, doorZ, 0.17f)
+                        Triple(stepAisle.first, stepAisle.second, false)
+                    } else {
+                        movePointTowards(npc.x, npc.z, -hw - 1.65f, doorZ, if (npc.angryLeaving) 0.22f else 0.18f)
+                    }
+                    val moveYaw = Math.toDegrees(kotlin.math.atan2((nx - npc.x).toDouble(), (nz - npc.z).toDouble())).toFloat()
+                        .let { if (kotlin.math.hypot(nx - npc.x, nz - npc.z) > 0.01f) ((it + 360f) % 360f) else 270f }
                     if (nx <= doorX + 0.65f && nx >= doorX - 0.65f) {
                         doorNeedsOpen = true
                     }
-                    if (nx < -hw - 1.55f) {
+                    if (exited || nx < -hw - 1.55f) {
+                        if (npc.isNanaySpecial) {
+                            _gameState.update { it.copy(nanayQuest = it.nanayQuest.copy(isNanayInOffice = false)) }
+                        }
                         iterator.remove()
                     } else {
-                        iterator.set(npc.copy(x = nx, z = doorZ, yaw = 270f, walkPhase = npc.walkPhase + 1.5f, isSpeaking = false))
+                        iterator.set(npc.copy(x = nx, z = nz, yaw = moveYaw, queueSlot = -1, walkPhase = npc.walkPhase + 0.65f, isSpeaking = false))
                     }
                 }
             }
         }
+
+        // Apply simple NPC-to-NPC separation for moving characters so models never overlap
+        for (i in list.indices) {
+            val a = list[i]
+            if (a.state == NpcState.WAITING && a.queueSlot == -1) continue
+            for (j in i + 1 until list.size) {
+                val b = list[j]
+                if (b.state == NpcState.WAITING && b.queueSlot == -1) continue
+                val dx = b.x - a.x
+                val dz = b.z - a.z
+                val d = kotlin.math.hypot(dx, dz)
+                if (d > 0.001f && d < 0.42f) {
+                    val push = (0.42f - d) * 0.25f
+                    val px = (dx / d) * push
+                    val pz = (dz / d) * push
+                    if (a.state == NpcState.ENTERING || a.state == NpcState.LEAVING) {
+                        list[i] = list[i].copy(x = a.x - px, z = a.z - pz)
+                    }
+                    if (b.state == NpcState.ENTERING || b.state == NpcState.LEAVING) {
+                        list[j] = list[j].copy(x = b.x + px, z = b.z + pz)
+                    }
+                }
+            }
+        }
+
+        if (angryWalkOutsAdded > 0) {
+            _gameState.update { st ->
+                val newComplaints = angryNames.map { nm ->
+                    CustomerComplaint(
+                        id = nextId("cmp_wait"),
+                        customerId = "walkout",
+                        customerName = nm,
+                        message = "Kelamaan menunggu di antrian kasir, langsung pergi!",
+                        day = st.day
+                    )
+                }
+                st.copy(
+                    reputation = (st.reputation - angryRepLoss).coerceIn(0, 100),
+                    angryWalkOutsCount = st.angryWalkOutsCount + angryWalkOutsAdded,
+                    complaints = (newComplaints + st.complaints).take(20),
+                    notifications = (angryNames.map { "$it pergi marah karena kelamaan antri! Reputasi turun." } + st.notifications).take(16)
+                )
+            }
+            postBanner("${angryNames.joinToString(", ")} pergi karena kesabaran habis!")
+        }
+
         if (doorNeedsOpen && !prevDoorOpen) {
             audioManager.playSfx(SoundEffect.DOOR_CHIME)
         }
         _npcAgents.value = list
         _doorOpenAngle.value = if (doorNeedsOpen) 82f else 0f
+    }
+
+    fun serveWaitingCounterCustomer() {
+        val list = _npcAgents.value.toMutableList()
+        val idx = list.indexOfFirst { !it.isNanaySpecial && (it.state == NpcState.INTERACTING || it.state == NpcState.WAITING) }
+        if (idx < 0) {
+            postBanner("Belum ada pelanggan yang mengantri di Konter Kasir.")
+            return
+        }
+        val npc = list[idx]
+        list[idx] = npc.copy(state = NpcState.TRANSACTION, waitTicks = 0, isSpeaking = false)
+        _npcAgents.value = list
+        audioManager.playSfx(SoundEffect.CASH_REGISTER)
+        postBanner("Melayani ${npc.name} di Konter Kasir...")
     }
 
     fun setTransientCameraFocus(mode: CameraFocusMode, durationMs: Long = 2200L) {
@@ -762,7 +1263,7 @@ class GameViewModel(
 
     fun selectScrewBolt(index: Int) {
         _repairWorkState.update { st ->
-            if (index !in st.screws.indices) st else st.copy(selectedScrewIndex = index)
+            if (index !in st.screws.indices) st else st.copy(selectedScrewIndex = index, activeTool = WorkbenchTool.OBENG)
         }
     }
 
@@ -959,10 +1460,34 @@ class GameViewModel(
 
         if (_sceneMode.value != GameSceneMode.OFFICE_25D) return
 
+        if (stationId == "nanay:meet") {
+            val nanay = _npcAgents.value.firstOrNull { it.isNanaySpecial }
+            val counter = _gameState.value.furniture.firstOrNull { it.type == FurnitureType.CASHIER_COUNTER }
+            val targetX: Float
+            val targetZ: Float
+            val facingYaw: Float
+            if (nanay != null && nanay.nanayActivity != NanayActivityMode.VISITING_COUNTER && nanay.nanayActivity != NanayActivityMode.WAITING_SEATED) {
+                targetX = (nanay.x - 0.72f).coerceIn(-_gameState.value.officeLevel.halfWidth + 0.6f, _gameState.value.officeLevel.halfWidth - 0.6f)
+                targetZ = nanay.z
+                facingYaw = 90f
+            } else {
+                val rad = Math.toRadians((counter?.rotationDeg ?: 90).toDouble()).toFloat()
+                targetX = (counter?.gridX ?: -1.35f) + sin(rad) * 0.95f
+                targetZ = (counter?.gridZ ?: 1.35f) + cos(rad) * 0.95f
+                facingYaw = ((counter?.rotationDeg ?: 90) + 180f) % 360f
+            }
+            nanayDerrexWalkPending = true
+            renderer.walkToStation(targetX, targetZ, facingYaw) {
+                viewModelScope.launch { onDerrexArrivedAtNanayCounter() }
+            }
+            return
+        }
+
         if (stationId == "door:field") {
             val doorX = -_gameState.value.officeLevel.halfWidth + 0.9f
             renderer.walkToStation(doorX, 0.2f, 270f) {
                 viewModelScope.launch {
+                    audioManager.playSfx(SoundEffect.DOOR_CHIME)
                     val pending = _gameState.value.jobs.firstOrNull { it.status != JobStatus.COMPLETED && it.assignedEmployeeId == null }
                     if (pending != null) {
                         startFieldJob(pending)
@@ -1055,7 +1580,8 @@ class GameViewModel(
     fun startNewGame(
         slotId: String = "slot_1",
         difficultyLabel: String = "Normal",
-        startTutorial: Boolean = true
+        startTutorial: Boolean = true,
+        scheduleSeed: Long = Random.nextLong()
     ) {
         audioManager.playSfx(SoundEffect.UI_CLICK)
         val startBalance = when (difficultyLabel) {
@@ -1063,13 +1589,20 @@ class GameViewModel(
             "Sulit" -> 6_500_000L
             else -> 10_000_000L
         }
+        val nanayInit = NanayQuestEngine.initNanayScheduleForNewSave(scheduleSeed)
         val fresh = GameState(
             balance = startBalance,
             openingBalanceToday = startBalance,
             activeSlotId = slotId,
             difficultyLabel = difficultyLabel,
-            tutorialCompleted = !startTutorial
+            tutorialCompleted = !startTutorial,
+            nanayQuest = nanayInit
         )
+        dialogueQueue.clear()
+        nanayVisitedDay = 0
+        nanayWaitingCounterTriggered = false
+        nanayDerrexWalkPending = false
+        _npcAgents.value = defaultInitialNpcs()
         _gameState.value = fresh
         _fieldSession.value = null
         _activeModal.value = ActiveModal.NONE
@@ -1176,16 +1709,28 @@ class GameViewModel(
         viewModelScope.launch {
             val loaded = saveRepository.loadLocal()
             if (loaded != null) {
-                _gameState.value = loaded
+                val restored = loaded.copy(
+                    nanayQuest = NanayQuestEngine.ensureScheduleInitialized(loaded, loaded.day * 9973L + loaded.balance)
+                        .copy(isNanayInOffice = false, activeChapterTrigger = 0)
+                )
+                dialogueQueue.clear()
+                nanayVisitedDay = 0
+                nanayWaitingCounterTriggered = false
+                nanayDerrexWalkPending = false
+                _gameState.value = restored
+                _cameraZoom.value = restored.cameraZoomPref.coerceIn(0.55f, 1.85f)
+                _cameraYaw.value = restored.cameraYawPref
+                _cameraPanX.value = restored.cameraPanXPref
+                _cameraPanZ.value = restored.cameraPanZPref
                 _fieldSession.value = null
                 _activeModal.value = ActiveModal.NONE
                 _lastJobGrade.value = null
                 _activePose.value = "idle"
                 _sceneMode.value = GameSceneMode.OFFICE_25D
-                if (!loaded.tutorialCompleted && settings.value.showTutorialHints) {
+                if (!restored.tutorialCompleted && settings.value.showTutorialHints) {
                     beginTutorialSequence()
                 }
-                postBanner("Save lokal dimuat: Hari ke-${loaded.day}")
+                postBanner("Save lokal dimuat: Hari ke-${restored.day}")
             } else {
                 startNewGame()
             }
@@ -1196,7 +1741,20 @@ class GameViewModel(
         audioManager.playSfx(SoundEffect.UI_CLICK)
         val parsed = saveRepository.deserializeState(slot.stateJson)
         if (parsed != null) {
-            _gameState.value = parsed
+            val restored = parsed.copy(
+                nanayQuest = NanayQuestEngine.ensureScheduleInitialized(parsed, parsed.day * 9973L + parsed.balance)
+                    .copy(isNanayInOffice = false, activeChapterTrigger = 0)
+            )
+            dialogueQueue.clear()
+            _activeDialogue.value = null
+            nanayVisitedDay = 0
+            nanayWaitingCounterTriggered = false
+            nanayDerrexWalkPending = false
+            _gameState.value = restored
+            _cameraZoom.value = restored.cameraZoomPref.coerceIn(0.55f, 1.85f)
+            _cameraYaw.value = restored.cameraYawPref
+            _cameraPanX.value = restored.cameraPanXPref
+            _cameraPanZ.value = restored.cameraPanZPref
             _fieldSession.value = null
             _activeModal.value = ActiveModal.NONE
             _activePose.value = "idle"
@@ -1222,7 +1780,19 @@ class GameViewModel(
         audioManager.playSfx(SoundEffect.UI_CLICK)
         val parsed = saveRepository.deserializeState(slot.stateJson)
         if (parsed != null) {
-            _gameState.value = parsed
+            val restored = parsed.copy(
+                nanayQuest = NanayQuestEngine.ensureScheduleInitialized(parsed, parsed.day * 9973L + parsed.balance)
+                    .copy(isNanayInOffice = false, activeChapterTrigger = 0)
+            )
+            dialogueQueue.clear()
+            nanayVisitedDay = 0
+            nanayWaitingCounterTriggered = false
+            nanayDerrexWalkPending = false
+            _gameState.value = restored
+            _cameraZoom.value = restored.cameraZoomPref.coerceIn(0.55f, 1.85f)
+            _cameraYaw.value = restored.cameraYawPref
+            _cameraPanX.value = restored.cameraPanXPref
+            _cameraPanZ.value = restored.cameraPanZPref
             _fieldSession.value = null
             _activeModal.value = ActiveModal.NONE
             _activePose.value = "idle"
@@ -1310,10 +1880,34 @@ class GameViewModel(
 
     fun startFieldJob(job: JobOrder) {
         val isLearn = _learnModeEnabled.value
-        val inv = _gameState.value.inventory
-        if (!isLearn && (inv.routers < job.requiredRouters || inv.fiberCables < job.requiredCables || inv.connectors < job.requiredConnectors)) {
+        val st = _gameState.value
+        val inv = st.inventory
+        val totalRouters = inv.routers + st.vehicleLogistics.loadedRouters
+        val totalCables = inv.fiberCables + st.vehicleLogistics.loadedCables
+        if (!isLearn && (totalRouters < job.requiredRouters || totalCables < job.requiredCables || inv.connectors < job.requiredConnectors)) {
             postBanner("Stok material kurang! Butuh ${job.requiredRouters} router, ${job.requiredCables} kabel, ${job.requiredConnectors} konektor.")
             return
+        }
+        val useVehicle = st.ownedVehicle != VehicleType.FOOT
+        val fuelBurn = st.fuelBurnPerTripPct
+        val hasFuel = !useVehicle || st.vehicleLogistics.fuelPercent >= fuelBurn
+        val travelMins = if (useVehicle && !hasFuel) {
+            (28f / st.weather.movementMultiplier).toInt().coerceIn(22, 55)
+        } else {
+            st.estimatedFieldTravelMinutes
+        }
+        if (!isLearn) {
+            _gameState.update { cur ->
+                val nextFuel = if (useVehicle && hasFuel) {
+                    (cur.vehicleLogistics.fuelPercent - fuelBurn).coerceAtLeast(0f)
+                } else {
+                    cur.vehicleLogistics.fuelPercent
+                }
+                cur.copy(
+                    minuteOfDay = (cur.minuteOfDay + travelMins).coerceAtMost(23 * 60 + 50),
+                    vehicleLogistics = cur.vehicleLogistics.copy(fuelPercent = nextFuel)
+                )
+            }
         }
         audioManager.playSfx(SoundEffect.NOTIFICATION)
         _activeModal.value = ActiveModal.NONE
@@ -1335,7 +1929,12 @@ class GameViewModel(
             startTimeMs = System.currentTimeMillis()
         )
         _sceneMode.value = GameSceneMode.FIELD_3D
-        postBanner("Tiba di ${job.zone.displayName} — Tap rumah pelanggan yang bercahaya!")
+        val travelMsg = if (useVehicle && !hasFuel) {
+            "BBM ${st.ownedVehicle.displayName} habis! Berjalan kaki (${travelMins}m) ke ${job.zone.displayName}."
+        } else {
+            "Tiba di ${job.zone.displayName} (${travelMins}m dengan ${st.ownedVehicle.displayName}) — Tap rumah bercahaya!"
+        }
+        postBanner(travelMsg)
     }
 
     fun setFieldLadderElevation(elev: Float) {
@@ -1474,23 +2073,53 @@ class GameViewModel(
         val feedback = spec.comment
         val reServiceRisk = avgScore < 65 && !fs.isLearnMode
 
-        val baseFee = if (fs.isLearnMode) 0L else job.rewardFee
-        val tipBonus = if (fs.isLearnMode) 0L else (job.rewardFee * tMult).toLong().coerceAtLeast(0L)
-        val penaltyCut = if (!fs.isLearnMode && tMult < 0) (job.rewardFee * tMult).toLong() else 0L
+        val curPolicy = _gameState.value.eventPolicy
+        val rainCutFactor = if (curPolicy.rainDeliveryActive && !fs.isLearnMode) (1f - curPolicy.rainDeliveryCutPct / 100f).coerceIn(0.6f, 1.0f) else 1f
+        val policyBaseFee = if (fs.isLearnMode) 0L else (job.effectiveFee * curPolicy.priceMultiplier * rainCutFactor).toLong().coerceAtLeast(0L)
+        val deliveryBonus = if (curPolicy.rainDeliveryActive && !fs.isLearnMode) _gameState.value.pickupDeliveryFee else 0L
+        val baseFee = policyBaseFee + deliveryBonus
+        val tipBonus = if (fs.isLearnMode) 0L else (policyBaseFee * tMult).toLong().coerceAtLeast(0L)
+        val penaltyCut = if (!fs.isLearnMode && tMult < 0) (policyBaseFee * tMult).toLong() else 0L
         val totalPay = (baseFee + tipBonus + penaltyCut).coerceAtLeast(0L)
+        val isDeferredPickup = !fs.isLearnMode && job.pickupMode == ServicePickupMode.DITINGGAL && !job.readyForPickup
+        val immediatePay = if (isDeferredPickup) 0L else totalPay
         val xpGain = if (fs.isLearnMode) 25 else when (gradeStr) {
             "S" -> 85; "A" -> 60; "B" -> 40; "C" -> 20; else -> 10
         }
 
         if (!fs.isLearnMode) {
             _gameState.update { st ->
+                val cargoRoutersUsed = if (!fs.isOfficeBenchRepair) minOf(st.vehicleLogistics.loadedRouters, job.requiredRouters) else 0
+                val cargoCablesUsed = if (!fs.isOfficeBenchRepair) minOf(st.vehicleLogistics.loadedCables, job.requiredCables) else 0
+                val invRoutersUsed = (job.requiredRouters - cargoRoutersUsed).coerceAtLeast(0)
+                val invCablesUsed = (job.requiredCables - cargoCablesUsed).coerceAtLeast(0)
                 val updatedInv = st.inventory.copy(
-                    routers = (st.inventory.routers - job.requiredRouters).coerceAtLeast(0),
-                    fiberCables = (st.inventory.fiberCables - job.requiredCables).coerceAtLeast(0),
+                    routers = (st.inventory.routers - invRoutersUsed).coerceAtLeast(0),
+                    fiberCables = (st.inventory.fiberCables - invCablesUsed).coerceAtLeast(0),
                     connectors = (st.inventory.connectors - job.requiredConnectors).coerceAtLeast(0)
                 )
+                val updatedLogistics = st.vehicleLogistics.copy(
+                    loadedRouters = (st.vehicleLogistics.loadedRouters - cargoRoutersUsed).coerceAtLeast(0),
+                    loadedCables = (st.vehicleLogistics.loadedCables - cargoCablesUsed).coerceAtLeast(0)
+                )
                 val updatedJobs = st.jobs.map {
-                    if (it.id == job.id) it.copy(status = JobStatus.COMPLETED, progress = 1f) else it
+                    if (it.id == job.id) {
+                        if (isDeferredPickup) {
+                            it.copy(
+                                status = JobStatus.IN_PROGRESS,
+                                progress = 1f,
+                                readyForPickup = true,
+                                agreedPrice = totalPay
+                            )
+                        } else {
+                            it.copy(status = JobStatus.COMPLETED, progress = 1f, readyForPickup = false)
+                        }
+                    } else it
+                }
+                val clearOutage = if (job.isEmergencyOutage && updatedJobs.none { it.isEmergencyOutage && it.status != JobStatus.COMPLETED }) {
+                    null
+                } else {
+                    st.activeOutageZone
                 }
                 val pkg = st.packages.firstOrNull { it.id == job.packageId } ?: st.packages.first()
                 val updatedCustomers = st.customers.toMutableList()
@@ -1525,32 +2154,37 @@ class GameViewModel(
                     )
                 }
 
-                val nextBalance = st.balance + totalPay
-                val tx = TransactionRecord(
-                    id = nextId("tx"),
-                    txCode = "NRX-${st.day}-${Random.nextInt(1000, 9999)}",
-                    customerId = job.customerId,
-                    customerName = job.customerName,
-                    packageName = "${pkg.name} (Nilai $gradeStr)",
-                    amount = totalPay,
-                    method = PaymentMethod.CASH,
-                    day = st.day,
-                    timeLabel = st.timeFormatted,
-                    dateLabel = st.dateFormatted,
-                    status = "Lunas",
-                    isVerified = true,
-                    isExpense = false,
-                    runningBalance = nextBalance
-                )
+                val nextBalance = st.balance + immediatePay
+                val txList = if (isDeferredPickup) {
+                    st.transactions
+                } else {
+                    val tx = TransactionRecord(
+                        id = nextId("tx"),
+                        txCode = "NRX-${st.day}-${Random.nextInt(1000, 9999)}",
+                        customerId = job.customerId,
+                        customerName = job.customerName,
+                        packageName = "${pkg.name} (Nilai $gradeStr)",
+                        amount = immediatePay,
+                        method = PaymentMethod.CASH,
+                        day = st.day,
+                        timeLabel = st.timeFormatted,
+                        dateLabel = st.dateFormatted,
+                        status = "Lunas",
+                        isVerified = true,
+                        isExpense = false,
+                        runningBalance = nextBalance
+                    )
+                    listOf(tx) + st.transactions
+                }
 
                 val prevStats = st.technicianStats
                 val newStats = prevStats.copy(
                     totalServices = prevStats.totalServices + if (job.type == JobType.SERVICE_REPAIR) 1 else 0,
                     totalInstalls = prevStats.totalInstalls + if (job.type != JobType.SERVICE_REPAIR) 1 else 0,
                     perfectCount = prevStats.perfectCount + if (gradeStr == "S") 1 else 0,
-                    completedCount = prevStats.completedCount + 1,
+                    completedCount = prevStats.completedCount + if (isDeferredPickup) 0 else 1,
                     ratingSum = prevStats.ratingSum + avgScore,
-                    customersServed = prevStats.customersServed + 1
+                    customersServed = prevStats.customersServed + if (isDeferredPickup) 0 else 1
                 )
 
                 val newLoyalCount = updatedCustomers.count { it.satisfaction >= 90 }
@@ -1568,7 +2202,11 @@ class GameViewModel(
                 if (newLoyalCount >= 5) unlocked += "loyal_vip_5"
                 if (job.isEmergencyOutage) unlocked += "outage_hero"
 
-                val baseNotif = "Pekerjaan ${job.customerName} ($gradeStr • $avgScore%). Dibayar ${formatRupiah(totalPay)}."
+                val baseNotif = if (isDeferredPickup) {
+                    "Servis ${job.customerName} ($gradeStr) selesai! SIAP DIAMBIL (Hari ke-${job.pickupScheduledDay}) • ${formatRupiah(totalPay)} di Kasir."
+                } else {
+                    "Pekerjaan ${job.customerName} ($gradeStr • $avgScore%). Dibayar ${formatRupiah(totalPay)}."
+                }
                 val extraNotif = if (dailyJustClaimed) listOf("Tantangan Harian selesai! Bonus +Rp 250.000!") else emptyList()
 
                 st.copy(
@@ -1576,15 +2214,17 @@ class GameViewModel(
                     companyXp = st.companyXp + xpGain + challengeXp,
                     technicianXp = st.technicianXp + xpGain + challengeXp,
                     technicianStats = newStats,
-                    todayRevenue = st.todayRevenue + totalPay + challengeBonus,
-                    monthlyRevenue = st.monthlyRevenue + totalPay + challengeBonus,
-                    todayJobsCompleted = st.todayJobsCompleted + 1,
+                    todayRevenue = st.todayRevenue + immediatePay + challengeBonus,
+                    monthlyRevenue = st.monthlyRevenue + immediatePay + challengeBonus,
+                    todayJobsCompleted = st.todayJobsCompleted + if (isDeferredPickup) 0 else 1,
                     reputation = (st.reputation + rDelta).coerceIn(0, 100),
                     fatigue = (st.fatigue + 10).coerceIn(0, 100),
+                    activeOutageZone = clearOutage,
                     inventory = updatedInv,
+                    vehicleLogistics = updatedLogistics,
                     jobs = updatedJobs,
                     customers = updatedCustomers,
-                    transactions = listOf(tx) + st.transactions,
+                    transactions = txList,
                     notifications = (extraNotif + baseNotif + st.notifications).take(15),
                     dailyChallengeProgress = newDailyProg,
                     dailyChallengeClaimed = st.dailyChallengeClaimed || dailyJustClaimed,
@@ -1593,7 +2233,7 @@ class GameViewModel(
                     unlockedAchievementIds = unlocked.toList()
                 )
             }
-            _selectedReceipt.value = _gameState.value.transactions.firstOrNull()
+            _selectedReceipt.value = if (isDeferredPickup) null else _gameState.value.transactions.firstOrNull()
         } else {
             _gameState.update { st ->
                 st.copy(
@@ -1883,6 +2523,32 @@ class GameViewModel(
                 "Layani $nextDailyTarget Pelanggan Nayrex"
             )
 
+            val qNow = st.nanayQuest
+            val isWeddingDueToday = qNow.weddingPrepStage == 2 && qNow.weddingDateDay > 0 && nextDay >= qNow.weddingDateDay && !qNow.isMarried
+            val isAnniversaryNext = qNow.isMarried && qNow.marriedDay > 0 && (nextDay - qNow.marriedDay) > 0 && (nextDay - qNow.marriedDay) % 30 == 0
+            if (isWeddingDueToday) {
+                newNotifs.add(0, "Hari Pernikahan Derrex & Nanay tiba! Buka Kontak Rexme untuk memulai upacara.")
+            }
+            if (isAnniversaryNext) {
+                newNotifs.add(0, "Hari Jadi Pernikahan Derrex & Nanay! Nanay akan berkunjung ke kantor hari ini.")
+            }
+            val updatedNanay = qNow.copy(
+                isNanayInOffice = false,
+                activeChapterTrigger = 0,
+                assistAdminDoneToday = false,
+                assistStockDoneToday = false,
+                assistCustomerDoneToday = false,
+                nextVisitScheduledDay = if (isAnniversaryNext) nextDay else qNow.nextVisitScheduledDay
+            )
+
+            val readyPickupToday = keptJobs.count { it.pickupMode == ServicePickupMode.DITINGGAL && it.readyForPickup && it.status != JobStatus.COMPLETED && it.pickupScheduledDay <= nextDay }
+            if (readyPickupToday > 0) {
+                newNotifs.add(0, "$readyPickupToday router servisan SIAP DIAMBIL pelanggan hari ini di Kasir!")
+            }
+            val nextPolicy = st.eventPolicy.copy(
+                rainDeliveryActive = if (nextWeather.rainIntensity < 0.35f) false else st.eventPolicy.rainDeliveryActive
+            )
+
             st.copy(
                 day = nextDay,
                 dayOfMonth = nextDom,
@@ -1916,9 +2582,15 @@ class GameViewModel(
                 dailyChallengeTarget = nextDailyTarget,
                 dailyChallengeClaimed = false,
                 weeklyJobsCompleted = if (nextDay % 7 == 1) 0 else st.weeklyJobsCompleted,
-                loyalCustomersCount = updatedCustomers.count { it.satisfaction >= 90 }
+                loyalCustomersCount = updatedCustomers.count { it.satisfaction >= 90 },
+                nanayQuest = updatedNanay,
+                eventPolicy = nextPolicy
             )
         }
+        nanayVisitedDay = 0
+        nanayWaitingCounterTriggered = false
+        nanayDerrexWalkPending = false
+        _npcAgents.update { npcs -> npcs.filterNot { it.isNanaySpecial } }
         autosaveNow(syncCloud = true)
     }
 
@@ -2357,13 +3029,167 @@ class GameViewModel(
         }
         audioManager.playSfx(SoundEffect.CASH_REGISTER)
         _gameState.update { cur ->
+            val maxR = vehicle.baseRouterCapacity + cur.vehicleLogistics.cargoUpgradeLevel - 1
+            val maxC = vehicle.baseCableCapacity + (cur.vehicleLogistics.cargoUpgradeLevel - 1) * 2
+            val loadR = minOf(maxR, cur.inventory.routers)
+            val loadC = minOf(maxC, cur.inventory.fiberCables)
             cur.copy(
                 balance = cur.balance - vehicle.cost,
                 todayExpenses = cur.todayExpenses + vehicle.cost,
                 ownedVehicle = vehicle,
-                notifications = listOf("Kendaraan operasional baru: ${vehicle.displayName}!") + cur.notifications.take(14)
+                inventory = cur.inventory.copy(
+                    routers = (cur.inventory.routers - loadR).coerceAtLeast(0),
+                    fiberCables = (cur.inventory.fiberCables - loadC).coerceAtLeast(0)
+                ),
+                vehicleLogistics = cur.vehicleLogistics.copy(
+                    fuelPercent = 100f,
+                    loadedRouters = cur.vehicleLogistics.loadedRouters + loadR,
+                    loadedCables = cur.vehicleLogistics.loadedCables + loadC
+                ),
+                notifications = listOf("Kendaraan operasional baru: ${vehicle.displayName} siap beroperasi!") + cur.notifications.take(14)
             )
         }
+        autosaveNow(syncCloud = false)
+    }
+
+    fun upgradeVehicleSubsystem(subsystem: String) {
+        val st = _gameState.value
+        if (st.ownedVehicle == VehicleType.FOOT) {
+            postBanner("Beli Motor atau Mobil Van Teknisi terlebih dahulu!")
+            return
+        }
+        val vl = st.vehicleLogistics
+        val (curLv, label) = when (subsystem) {
+            "engine" -> vl.engineUpgradeLevel to "Mesin & Akselerasi"
+            "cargo" -> vl.cargoUpgradeLevel to "Bagasi Perangkat"
+            else -> vl.fuelTankLevel to "Tangki & Efisiensi BBM"
+        }
+        if (curLv >= 4) {
+            postBanner("Upgrade $label sudah di level maksimal (Lv.4)!")
+            return
+        }
+        val cost = 1_800_000L + curLv * 1_200_000L
+        if (st.balance < cost) {
+            postBanner("Butuh ${formatRupiah(cost)} untuk upgrade $label Lv.${curLv + 1}")
+            return
+        }
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        _gameState.update { cur ->
+            val nextBal = cur.balance - cost
+            val nextVl = when (subsystem) {
+                "engine" -> cur.vehicleLogistics.copy(engineUpgradeLevel = curLv + 1)
+                "cargo" -> cur.vehicleLogistics.copy(cargoUpgradeLevel = curLv + 1)
+                else -> cur.vehicleLogistics.copy(fuelTankLevel = curLv + 1, fuelPercent = 100f)
+            }
+            val tx = TransactionRecord(
+                id = nextId("tx_veh"),
+                txCode = "VEH-${cur.day}-${Random.nextInt(100, 999)}",
+                customerId = "fleet",
+                customerName = "Upgrade ${cur.ownedVehicle.displayName}",
+                packageName = "$label Lv.${curLv + 1}",
+                amount = cost,
+                method = PaymentMethod.TRANSFER,
+                day = cur.day,
+                timeLabel = cur.timeFormatted,
+                dateLabel = cur.dateFormatted,
+                status = "Lunas",
+                isVerified = true,
+                isExpense = true,
+                runningBalance = nextBal
+            )
+            cur.copy(
+                balance = nextBal,
+                todayExpenses = cur.todayExpenses + cost,
+                vehicleLogistics = nextVl,
+                transactions = listOf(tx) + cur.transactions.take(44),
+                notifications = listOf("$label ${cur.ownedVehicle.displayName} naik ke Lv.${curLv + 1}!") + cur.notifications.take(14)
+            )
+        }
+        autosaveNow(syncCloud = false)
+    }
+
+    fun refuelVehicle() {
+        val st = _gameState.value
+        if (st.ownedVehicle == VehicleType.FOOT) return
+        val deficit = (100f - st.vehicleLogistics.fuelPercent).coerceAtLeast(0f)
+        if (deficit < 2f) {
+            postBanner("Tangki BBM ${st.ownedVehicle.displayName} sudah penuh!")
+            return
+        }
+        val liters = st.ownedVehicle.baseFuelTankLiters + (st.vehicleLogistics.fuelTankLevel - 1) * 6
+        val cost = ((deficit / 100f) * liters * 11_000L).toLong().coerceAtLeast(15_000L)
+        if (st.balance < cost) {
+            postBanner("Saldo kurang untuk isi BBM (${formatRupiah(cost)})")
+            return
+        }
+        audioManager.playSfx(SoundEffect.CASH_REGISTER)
+        _gameState.update { cur ->
+            val nextBal = cur.balance - cost
+            val tx = TransactionRecord(
+                id = nextId("tx_bbm"),
+                txCode = "BBM-${cur.day}-${Random.nextInt(100, 999)}",
+                customerId = "fleet",
+                customerName = "Isi BBM ${cur.ownedVehicle.displayName}",
+                packageName = "Pertamax Armada",
+                amount = cost,
+                method = PaymentMethod.CASH,
+                day = cur.day,
+                timeLabel = cur.timeFormatted,
+                dateLabel = cur.dateFormatted,
+                status = "Lunas",
+                isVerified = true,
+                isExpense = true,
+                runningBalance = nextBal
+            )
+            cur.copy(
+                balance = nextBal,
+                todayExpenses = cur.todayExpenses + cost,
+                vehicleLogistics = cur.vehicleLogistics.copy(fuelPercent = 100f),
+                transactions = listOf(tx) + cur.transactions.take(44),
+                notifications = listOf("BBM ${cur.ownedVehicle.displayName} diisi penuh (${formatRupiah(cost)}).") + cur.notifications.take(14)
+            )
+        }
+        autosaveNow(syncCloud = false)
+    }
+
+    fun loadVehicleCargo(routersDelta: Int, cablesDelta: Int) {
+        val st = _gameState.value
+        if (st.ownedVehicle == VehicleType.FOOT) return
+        _gameState.update { cur ->
+            var invR = cur.inventory.routers
+            var invC = cur.inventory.fiberCables
+            var vehR = cur.vehicleLogistics.loadedRouters
+            var vehC = cur.vehicleLogistics.loadedCables
+
+            if (routersDelta > 0) {
+                val add = minOf(routersDelta, invR, (cur.maxVehicleRouterCapacity - vehR).coerceAtLeast(0))
+                invR -= add; vehR += add
+            } else if (routersDelta < 0) {
+                val rem = minOf(-routersDelta, vehR)
+                vehR -= rem; invR += rem
+            }
+            if (cablesDelta > 0) {
+                val add = minOf(cablesDelta, invC, (cur.maxVehicleCableCapacity - vehC).coerceAtLeast(0))
+                invC -= add; vehC += add
+            } else if (cablesDelta < 0) {
+                val rem = minOf(-cablesDelta, vehC)
+                vehC -= rem; invC += rem
+            }
+            cur.copy(
+                inventory = cur.inventory.copy(routers = invR, fiberCables = invC),
+                vehicleLogistics = cur.vehicleLogistics.copy(loadedRouters = vehR, loadedCables = vehC)
+            )
+        }
+    }
+
+    fun syncMaxVehicleCargo() {
+        val st = _gameState.value
+        loadVehicleCargo(
+            routersDelta = (st.maxVehicleRouterCapacity - st.vehicleLogistics.loadedRouters).coerceAtLeast(0),
+            cablesDelta = (st.maxVehicleCableCapacity - st.vehicleLogistics.loadedCables).coerceAtLeast(0)
+        )
+        audioManager.playSfx(SoundEffect.COMPONENT_SNAP)
+        postBanner("Kargo ${st.ownedVehicle.displayName} dimuat sesuai kapasitas!")
     }
 
     fun openBranchOffice() {
@@ -2529,19 +3355,649 @@ class GameViewModel(
         _selectedFurnitureId.value = id
     }
 
+    private fun persistCameraPrefs() {
+        _gameState.update { st ->
+            st.copy(
+                cameraZoomPref = _cameraZoom.value,
+                cameraYawPref = _cameraYaw.value,
+                cameraPanXPref = _cameraPanX.value,
+                cameraPanZPref = _cameraPanZ.value
+            )
+        }
+    }
+
     fun rotateCamera() {
         audioManager.playSfx(SoundEffect.UI_CLICK)
         _cameraYaw.update { (it + 90f) % 360f }
+        persistCameraPrefs()
+    }
+
+    fun panCamera(screenDx: Float, screenDy: Float) {
+        val hw = _gameState.value.officeLevel.halfWidth
+        val hd = _gameState.value.officeLevel.halfDepth
+        val maxPanX = (hw * 0.72f).coerceAtLeast(2.2f)
+        val maxPanZ = (hd * 0.72f).coerceAtLeast(2.0f)
+        val yawRad = Math.toRadians((45f + _cameraYaw.value).toDouble()).toFloat()
+        val scale = 0.0085f / _cameraZoom.value.coerceIn(0.55f, 1.85f)
+        val rightX = cos(yawRad)
+        val rightZ = -sin(yawRad)
+        val fwdX = -sin(yawRad)
+        val fwdZ = -cos(yawRad)
+        val worldDx = (-screenDx * rightX + screenDy * fwdX) * scale
+        val worldDz = (-screenDx * rightZ + screenDy * fwdZ) * scale
+        _cameraPanX.update { (it + worldDx).coerceIn(-maxPanX, maxPanX) }
+        _cameraPanZ.update { (it + worldDz).coerceIn(-maxPanZ, maxPanZ) }
+        persistCameraPrefs()
+    }
+
+    fun zoomCameraBy(factor: Float) {
+        _cameraZoom.update { (it * factor).coerceIn(0.55f, 1.85f) }
+        persistCameraPrefs()
+    }
+
+    fun zoomCameraStep(delta: Float) {
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        _cameraZoom.update { (it + delta).coerceIn(0.55f, 1.85f) }
+        persistCameraPrefs()
+    }
+
+    fun resetCameraView() {
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        _cameraZoom.value = 1.0f
+        _cameraYaw.value = 0f
+        _cameraPanX.value = 0f
+        _cameraPanZ.value = 0f
+        persistCameraPrefs()
     }
 
     fun cycleZoom() {
         _cameraZoom.update { z ->
             when {
                 z < 0.85f -> 1.0f
-                z < 1.2f -> 1.28f
-                else -> 0.78f
+                z < 1.25f -> 1.42f
+                else -> 0.72f
             }
         }
+        persistCameraPrefs()
+    }
+
+    // --- BARGAINING & DITUNGGU / DITINGGAL SERVICE PICKUP ---
+    fun startServiceNegotiationForCounterNpc(npcId: String? = null) {
+        val target = _npcAgents.value.firstOrNull {
+            !it.isNanaySpecial && !it.angryLeaving &&
+                (if (npcId != null) it.id == npcId else (it.state == NpcState.INTERACTING || it.queueSlot == 0))
+        } ?: run {
+            postBanner("Tidak ada pelanggan servis di konter kasir.")
+            return
+        }
+        val base = target.amountDue.coerceAtLeast(180_000L)
+        val firstOffer = ((base * 0.82f).toLong() / 5_000L) * 5_000L
+        _serviceNegotiation.value = ServiceNegotiationState(
+            npcId = target.id,
+            jobId = nextId("job_walkin"),
+            customerName = target.name,
+            deviceSummary = if (target.intentRepair) "Servis Router WiFi • Cek PCB & Kabel" else "Upgrade & Tuning WiFi",
+            basePrice = base,
+            customerOffer = firstOffer.coerceAtLeast(100_000L),
+            playerCounterPrice = base,
+            patience = target.patience.coerceIn(35, 100),
+            rounds = 0,
+            chosenPickupMode = ServicePickupMode.DITUNGGU,
+            pickupDaysAhead = 1,
+            includeWarranty = false,
+            customerMessage = "Mas Derrex, biaya servisnya bisa di ${formatRupiah(firstOffer)} aja nggak?",
+            status = BargainStatus.NEGOTIATING
+        )
+        _activeModal.value = ActiveModal.SERVICE_NEGOTIATION
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+    }
+
+    fun setNegotiationPickupMode(mode: ServicePickupMode, daysAhead: Int = 1) {
+        _serviceNegotiation.update { cur ->
+            cur?.copy(
+                chosenPickupMode = mode,
+                pickupDaysAhead = daysAhead.coerceIn(1, 3)
+            )
+        }
+    }
+
+    fun toggleNegotiationWarranty(enabled: Boolean) {
+        _serviceNegotiation.update { cur ->
+            cur?.copy(includeWarranty = enabled)
+        }
+    }
+
+    fun bargainAction(action: String) {
+        val cur = _serviceNegotiation.value ?: return
+        if (cur.status != BargainStatus.NEGOTIATING) return
+        val nextRounds = cur.rounds + 1
+        when (action) {
+            "ACCEPT_OFFER" -> {
+                val agreed = cur.customerOffer
+                _serviceNegotiation.value = cur.copy(
+                    playerCounterPrice = agreed,
+                    rounds = nextRounds,
+                    status = BargainStatus.AGREED,
+                    customerMessage = "Siap! Deal di ${formatRupiah(agreed)}, terima kasih Mas Derrex!"
+                )
+            }
+            "COUNTER_MID" -> {
+                val mid = (((cur.customerOffer + cur.basePrice) / 2L) / 5_000L) * 5_000L
+                val pat = (cur.patience - 8).coerceAtLeast(0)
+                if (pat <= 0) {
+                    _serviceNegotiation.value = cur.copy(patience = 0, status = BargainStatus.WALKED_AWAY, customerMessage = "Wah kelamaan tawar-menawar, saya cari tempat lain aja.")
+                } else {
+                    _serviceNegotiation.value = cur.copy(
+                        customerOffer = mid,
+                        playerCounterPrice = mid,
+                        patience = pat,
+                        rounds = nextRounds,
+                        status = BargainStatus.AGREED,
+                        customerMessage = "Oke tengah-tengah ${formatRupiah(mid)} ya, sepakat!"
+                    )
+                }
+            }
+            "WARRANTY_FULL" -> {
+                val bonusPrice = if (cur.includeWarranty) cur.basePrice else (cur.basePrice * 1.05f).toLong()
+                val rounded = (bonusPrice / 5_000L) * 5_000L
+                val pat = (cur.patience - 5).coerceAtLeast(0)
+                _serviceNegotiation.value = cur.copy(
+                    customerOffer = rounded,
+                    playerCounterPrice = rounded,
+                    includeWarranty = true,
+                    patience = pat,
+                    rounds = nextRounds,
+                    status = BargainStatus.AGREED,
+                    customerMessage = "Kalau dapat garansi 7 hari, ${formatRupiah(rounded)} saya langsung setuju!"
+                )
+            }
+            "FIRM_HIGH" -> {
+                val pat = (cur.patience - 24).coerceAtLeast(0)
+                if (pat <= 12 || nextRounds >= 3) {
+                    _serviceNegotiation.value = cur.copy(
+                        patience = 0,
+                        rounds = nextRounds,
+                        status = BargainStatus.WALKED_AWAY,
+                        customerMessage = "Harga segitu terlalu mahal Mas, maaf saya batal ya."
+                    )
+                } else {
+                    val bumped = (cur.customerOffer + 15_000L).coerceAtMost(cur.basePrice)
+                    _serviceNegotiation.value = cur.copy(
+                        customerOffer = bumped,
+                        playerCounterPrice = cur.basePrice,
+                        patience = pat,
+                        rounds = nextRounds,
+                        customerMessage = "Saya cuma bisa naik ke ${formatRupiah(bumped)}, gimana Mas?"
+                    )
+                }
+            }
+        }
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+    }
+
+    fun confirmNegotiatedService() {
+        val neg = _serviceNegotiation.value ?: return
+        if (neg.status == BargainStatus.WALKED_AWAY) {
+            _npcAgents.update { npcs ->
+                npcs.map {
+                    if (it.id == neg.npcId) it.copy(state = NpcState.LEAVING, queueSlot = -1, angryLeaving = true, bubbleText = "Batal servis ya.", bubbleTimerTicks = 16)
+                    else it
+                }
+            }
+            _gameState.update { st ->
+                st.copy(
+                    reputation = (st.reputation - 2).coerceIn(0, 100),
+                    angryWalkOutsCount = st.angryWalkOutsCount + 1
+                )
+            }
+            _serviceNegotiation.value = null
+            _activeModal.value = ActiveModal.NONE
+            return
+        }
+
+        val finalPrice = if (neg.status == BargainStatus.AGREED) neg.playerCounterPrice else neg.customerOffer
+        val stNow = _gameState.value
+        val scheduledDay = if (neg.chosenPickupMode == ServicePickupMode.DITINGGAL) stNow.day + neg.pickupDaysAhead else stNow.day
+        val newJob = JobOrder(
+            id = neg.jobId.ifBlank { nextId("job_neg") },
+            customerId = neg.npcId,
+            customerName = neg.customerName,
+            zone = ServiceZone.PERKAMPUNGAN,
+            houseIndex = 0,
+            type = JobType.SERVICE_REPAIR,
+            packageId = stNow.packages.firstOrNull()?.id ?: "pkg_basic",
+            issueSummary = "${neg.deviceSummary} (${neg.chosenPickupMode.badge})",
+            minigameSequence = listOf(
+                MinigameType.ROUTER_TROUBLESHOOTING,
+                MinigameType.CLEANING_DUST,
+                MinigameType.PCB_DIAGNOSTIC,
+                MinigameType.SOLDERING,
+                MinigameType.INTERNET_TESTING
+            ),
+            requiredRouters = 0,
+            requiredCables = 1,
+            requiredConnectors = 1,
+            rewardFee = finalPrice,
+            difficulty = 1,
+            deadlineDay = scheduledDay + 1,
+            deviceCondition = DeviceCondition.FAULTY_COMPONENT,
+            locationType = FieldLocationType.SIMPLE_HOUSE,
+            pickupMode = neg.chosenPickupMode,
+            pickupScheduledDay = scheduledDay,
+            readyForPickup = false,
+            initialOfferFee = neg.basePrice,
+            agreedPrice = finalPrice,
+            bargainCompleted = true,
+            bargainWarrantyIncluded = neg.includeWarranty
+        )
+
+        _gameState.update { st ->
+            st.copy(
+                jobs = listOf(newJob) + st.jobs,
+                notifications = listOf("Deal servis ${neg.customerName}: ${formatRupiah(finalPrice)} (${neg.chosenPickupMode.badge})!") + st.notifications.take(15)
+            )
+        }
+        _npcAgents.update { npcs ->
+            npcs.map {
+                if (it.id == neg.npcId) {
+                    if (neg.chosenPickupMode == ServicePickupMode.DITINGGAL) {
+                        it.copy(
+                            state = NpcState.LEAVING,
+                            queueSlot = -1,
+                            carryingRouter = false,
+                            bubbleText = "Titip ya, diambil H+${neg.pickupDaysAhead}!",
+                            bubbleTimerTicks = 18
+                        )
+                    } else {
+                        it.copy(
+                            state = NpcState.WAITING,
+                            queueSlot = -1,
+                            linkedJobId = newJob.id,
+                            pickupMode = ServicePickupMode.DITUNGGU,
+                            carryingRouter = false,
+                            bubbleText = "Saya tunggu sambil duduk.",
+                            bubbleTimerTicks = 18
+                        )
+                    }
+                } else it
+            }
+        }
+        _serviceNegotiation.value = null
+        _activeModal.value = ActiveModal.NONE
+        audioManager.playSfx(SoundEffect.CASH_REGISTER)
+        postBanner("Order ${neg.customerName} masuk Meja Servis (${neg.chosenPickupMode.badge})!")
+    }
+
+    fun dismissServiceNegotiation() {
+        _serviceNegotiation.value = null
+        _activeModal.value = ActiveModal.NONE
+    }
+
+    fun handoverCompletedPickupJob(jobId: String) {
+        val job = _gameState.value.jobs.firstOrNull { it.id == jobId && it.readyForPickup && it.status != JobStatus.COMPLETED } ?: return
+        val payAmt = job.effectiveFee
+        _gameState.update { st ->
+            val nextBal = st.balance + payAmt
+            val tx = TransactionRecord(
+                id = nextId("tx_pickup"),
+                txCode = "AMB-${st.day}-${Random.nextInt(1000, 9999)}",
+                customerId = job.customerId,
+                customerName = job.customerName,
+                packageName = "Ambil Servis (${if (job.bargainWarrantyIncluded) "Garansi" else "Reguler"})",
+                amount = payAmt,
+                method = PaymentMethod.QRIS,
+                day = st.day,
+                timeLabel = st.timeFormatted,
+                dateLabel = st.dateFormatted,
+                status = "Lunas (Serah Terima)",
+                isVerified = true,
+                isExpense = false,
+                runningBalance = nextBal
+            )
+            st.copy(
+                balance = nextBal,
+                todayRevenue = st.todayRevenue + payAmt,
+                monthlyRevenue = st.monthlyRevenue + payAmt,
+                todayJobsCompleted = st.todayJobsCompleted + 1,
+                reputation = (st.reputation + 2).coerceIn(0, 100),
+                jobs = st.jobs.map { if (it.id == jobId) it.copy(status = JobStatus.COMPLETED, readyForPickup = false) else it },
+                transactions = listOf(tx) + st.transactions.take(44),
+                notifications = listOf("Router ${job.customerName} diserahkan! +${formatRupiah(payAmt)}.") + st.notifications.take(15)
+            )
+        }
+        audioManager.playSfx(SoundEffect.CASH_REGISTER)
+        audioManager.playSfx(SoundEffect.PRINTER_RECEIPT)
+        postBanner("Serah terima selesai: ${formatRupiah(payAmt)}")
+    }
+
+    // --- DYNAMIC BUSINESS EVENTS (8 EVENTS) ---
+    fun buildDynamicEvent(kind: DynamicEventKind, day: Int): PendingBusinessEvent = when (kind) {
+        DynamicEventKind.COMPETITOR_PRICE_WAR -> PendingBusinessEvent(
+            id = "evt_pw_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Pesaing lokal menurunkan tarif servis & pasang WiFi 20%! Bagaimana respon Nayrex Network?",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("LOWER_PRICE", "Turunkan Harga (-15%)", "Tarik banyak pelanggan baru, tapi margin turun 15% selama 3 hari.", 0L),
+                EventChoiceOption("BANNER_FIXED", "Pasang Spanduk Harga Tetap", "Harga tetap, pasang spanduk depan kantor & boost reputasi +6.", 250_000L),
+                EventChoiceOption("FREE_CONNECTOR", "Bonus Konektor & Garansi", "Harga tetap, bonus +2 konektor per servis, reputasi +4.", 120_000L)
+            )
+        )
+        DynamicEventKind.RAIN_DELIVERY_SERVICE -> PendingBusinessEvent(
+            id = "evt_rain_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Hujan deras membuat warga malas keluar rumah. Buka jasa antar-jemput router?",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("ENABLE_PICKUP", "Buka Antar-Jemput (-15% Margin)", "Lebih banyak order masuk + biaya antar Rp ${pickupFeeLabel()}, potong margin 15%.", 0L),
+                EventChoiceOption("SKIP_RAIN", "Tetap Buka Standar di Kantor", "Margin utuh 100% tanpa biaya operasional tambahan.", 0L)
+            )
+        )
+        DynamicEventKind.SUPPLIER_FLASH_SALE -> PendingBusinessEvent(
+            id = "evt_fs_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Supplier menawarkan paket hemat: 4 Router + 6 Kabel Fiber + 10 Konektor diskon 30%!",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("BUY_BUNDLE", "Ambil Paket Hemat (-30%)", "Langsung tambah stok kantor & hemat Rp 550.000.", 1_250_000L),
+                EventChoiceOption("SKIP_SALE", "Lewati Promo", "Simpan kas untuk keperluan operasional lain.", 0L)
+            )
+        )
+        DynamicEventKind.VIRAL_LOCAL_REVIEW -> PendingBusinessEvent(
+            id = "evt_viral_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Postingan pelanggan tentang kecepatan servis Nayrex viral di grup warga!",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("BOOST_ADS", "Suntik Iklan Lokal", "Reputasi +8 & peluang order korporat naik.", 300_000L),
+                EventChoiceOption("THANK_REPLY", "Balas Ramah Gratis", "Reputasi +4 secara organik tanpa biaya.", 0L)
+            )
+        )
+        DynamicEventKind.FIBER_BACKBONE_SURGE -> PendingBusinessEvent(
+            id = "evt_oltsurge_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Trafik OLT pusat melonjak di jam sibuk. Tambah optimasi sementara?",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("TEMP_UPGRADE", "Sewa Jalur Cadangan", "Kecepatan stabil, reputasi +5 & kepuasan pelanggan naik.", 400_000L),
+                EventChoiceOption("RIDE_OUT", "Biarkan Trafik Normal", "Hemat biaya, risiko reputasi -2.", 0L)
+            )
+        )
+        DynamicEventKind.COMPETITOR_OUTAGE_OPP -> PendingBusinessEvent(
+            id = "evt_compout_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Pesaing sebelah mengalami gangguan massal! Banyak warga mencari WiFi alternatif.",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("GRAB_CUSTOMERS", "Tampung Pelanggan Baru", "Tambah 1 tiket pemasangan baru & bonus reputasi +5.", 150_000L),
+                EventChoiceOption("FOCUS_LOYAL", "Fokus Jaga Pelanggan Lama", "Tidak tambah beban, kepuasan pelanggan tetap aman.", 0L)
+            )
+        )
+        DynamicEventKind.POWER_OUTAGE_GENSET -> PendingBusinessEvent(
+            id = "evt_genset_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Listrik wilayah padam sementara! Sewa genset agar toko & meja servis tetap menyala?",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("RENT_GENSET", "Sewa Genset Harian", "Operasional tetap 100% aktif, reputasi +4.", 220_000L),
+                EventChoiceOption("WAIT_POWER", "Tunggu Listrik Menyala", "Hemat biaya sewa, reputasi -3.", 0L)
+            )
+        )
+        DynamicEventKind.CORPORATE_CONTRACT -> PendingBusinessEvent(
+            id = "evt_corp_$day",
+            kind = kind,
+            title = kind.title,
+            description = "Kantor ruko menawarkan kontrak instalasi & maintenance WiFi bernilai besar!",
+            triggeredDay = day,
+            choices = listOf(
+                EventChoiceOption("ACCEPT_CORP", "Terima Kontrak Korporat", "Tambah order prioritas bernilai Rp 1.450.000.", 0L),
+                EventChoiceOption("DECLINE_CORP", "Tunda Dulu", "Fokus selesaikan antrian pelanggan harian.", 0L)
+            )
+        )
+    }
+
+    private fun pickupFeeLabel(): String = formatRupiah(_gameState.value.pickupDeliveryFee)
+
+    fun triggerBusinessEvent(kind: DynamicEventKind) {
+        val st = _gameState.value
+        _gameState.update {
+            it.copy(
+                eventPolicy = it.eventPolicy.copy(
+                    pendingEvent = buildDynamicEvent(kind, st.day)
+                )
+            )
+        }
+        _activeModal.value = ActiveModal.EVENT_CHOICE
+    }
+
+    fun openPendingEventModal() {
+        if (_gameState.value.eventPolicy.pendingEvent != null) {
+            audioManager.playSfx(SoundEffect.UI_CLICK)
+            _activeModal.value = ActiveModal.EVENT_CHOICE
+        }
+    }
+
+    fun resolveBusinessEvent(choiceId: String) {
+        val evt = _gameState.value.eventPolicy.pendingEvent ?: return
+        val opt = evt.choices.firstOrNull { it.id == choiceId } ?: return
+        val st = _gameState.value
+        if (opt.costRupiah > 0 && st.balance < opt.costRupiah) {
+            postBanner("Saldo tidak cukup untuk memilih '${opt.title}' (${formatRupiah(opt.costRupiah)}).")
+            return
+        }
+
+        _gameState.update { cur ->
+            var bal = cur.balance - opt.costRupiah
+            var rep = cur.reputation
+            var inv = cur.inventory
+            var exp = cur.todayExpenses + opt.costRupiah
+            var policy = cur.eventPolicy.copy(pendingEvent = null)
+            var gensetDay = cur.gensetRentedDay
+            var jobs = cur.jobs
+            var msg = "Keputusan event: ${opt.title}"
+
+            when (evt.kind) {
+                DynamicEventKind.COMPETITOR_PRICE_WAR -> when (choiceId) {
+                    "LOWER_PRICE" -> {
+                        policy = policy.copy(
+                            priceWarEndDay = cur.day + 3,
+                            priceWarResponse = "LOWER_PRICE",
+                            priceMultiplier = 0.85f,
+                            activeEventBadge = "Perang harga • diskon -15%"
+                        )
+                        rep = (rep + 3).coerceIn(0, 100)
+                        msg = "Tarif turun -15% selama 3 hari untuk melawan pesaing!"
+                    }
+                    "BANNER_FIXED" -> {
+                        policy = policy.copy(
+                            priceWarEndDay = cur.day + 3,
+                            priceWarResponse = "BANNER_FIXED",
+                            priceMultiplier = 1.0f,
+                            bannerInstalled = true,
+                            bannerText = "Perang harga • spanduk terpasang",
+                            activeEventBadge = "Perang harga • spanduk terpasang"
+                        )
+                        rep = (rep + 6).coerceIn(0, 100)
+                        msg = "Spanduk resmi terpasang di depan toko! Harga tetap & reputasi +6."
+                    }
+                    "FREE_CONNECTOR" -> {
+                        policy = policy.copy(
+                            priceWarEndDay = cur.day + 3,
+                            priceWarResponse = "FREE_CONNECTOR",
+                            priceMultiplier = 1.0f,
+                            activeEventBadge = "Promo konektor gratis"
+                        )
+                        rep = (rep + 4).coerceIn(0, 100)
+                        msg = "Bonus konektor & garansi aktif! Harga tetap & reputasi +4."
+                    }
+                }
+                DynamicEventKind.RAIN_DELIVERY_SERVICE -> when (choiceId) {
+                    "ENABLE_PICKUP" -> {
+                        policy = policy.copy(
+                            rainDeliveryActive = true,
+                            rainDeliveryCutPct = 15,
+                            activeEventBadge = "Antar-Jemput Hujan (-15%)"
+                        )
+                        rep = (rep + 4).coerceIn(0, 100)
+                        msg = "Jasa Antar-Jemput Hujan aktif! Margin -15%, order meningkat."
+                    }
+                    else -> {
+                        msg = "Toko tetap berjalan standar tanpa antar-jemput."
+                    }
+                }
+                DynamicEventKind.SUPPLIER_FLASH_SALE -> if (choiceId == "BUY_BUNDLE") {
+                    inv = inv.copy(
+                        routers = inv.routers + 4,
+                        fiberCables = inv.fiberCables + 6,
+                        connectors = inv.connectors + 10
+                    )
+                    policy = policy.copy(flashSaleUsedDay = cur.day)
+                    msg = "Stok Flash Sale tiba: +4 Router, +6 Kabel, +10 Konektor!"
+                }
+                DynamicEventKind.VIRAL_LOCAL_REVIEW -> {
+                    rep = (rep + if (choiceId == "BOOST_ADS") 8 else 4).coerceIn(0, 100)
+                    msg = "Reputasi naik pesat berkat review viral warga!"
+                }
+                DynamicEventKind.FIBER_BACKBONE_SURGE -> {
+                    rep = (rep + if (choiceId == "TEMP_UPGRADE") 5 else -2).coerceIn(0, 100)
+                }
+                DynamicEventKind.COMPETITOR_OUTAGE_OPP -> if (choiceId == "GRAB_CUSTOMERS") {
+                    rep = (rep + 5).coerceIn(0, 100)
+                    jobs = listOf(
+                        JobOrder(
+                            id = nextId("job_opp"),
+                            customerId = nextId("cust_opp"),
+                            customerName = "Ruko Berkah Jaya",
+                            zone = ServiceZone.PERTOKOAN,
+                            houseIndex = 0,
+                            type = JobType.NEW_INSTALL,
+                            packageId = cur.packages.getOrNull(1)?.id ?: "pkg_family",
+                            issueSummary = "Pindah ISP dari pesaing yang gangguan.",
+                            rewardFee = 580_000L,
+                            difficulty = 2,
+                            deadlineDay = cur.day + 2
+                        )
+                    ) + jobs
+                }
+                DynamicEventKind.POWER_OUTAGE_GENSET -> if (choiceId == "RENT_GENSET") {
+                    gensetDay = cur.day
+                    rep = (rep + 4).coerceIn(0, 100)
+                    policy = policy.copy(activeEventBadge = "Genset Aktif")
+                } else {
+                    rep = (rep - 3).coerceIn(0, 100)
+                }
+                DynamicEventKind.CORPORATE_CONTRACT -> if (choiceId == "ACCEPT_CORP") {
+                    jobs = listOf(
+                        JobOrder(
+                            id = nextId("job_corp"),
+                            customerId = nextId("cust_corp"),
+                            customerName = "PT Maju Bersama",
+                            zone = ServiceZone.KAWASAN_BISNIS,
+                            houseIndex = 0,
+                            type = JobType.NEW_INSTALL,
+                            packageId = cur.packages.lastOrNull()?.id ?: "pkg_vip",
+                            issueSummary = "Instalasi kontrak WiFi korporat dual-band & monitoring.",
+                            rewardFee = 1_450_000L,
+                            difficulty = 2,
+                            deadlineDay = cur.day + 3
+                        )
+                    ) + jobs
+                }
+            }
+
+            val updatedTx = if (opt.costRupiah > 0) {
+                listOf(
+                    TransactionRecord(
+                        id = nextId("tx_evt"),
+                        txCode = "EVT-${cur.day}-${Random.nextInt(1000, 9999)}",
+                        customerId = "event",
+                        customerName = evt.title,
+                        packageName = opt.title,
+                        amount = opt.costRupiah,
+                        method = PaymentMethod.CASH,
+                        day = cur.day,
+                        timeLabel = cur.timeFormatted,
+                        dateLabel = cur.dateFormatted,
+                        status = "Selesai",
+                        isVerified = true,
+                        isExpense = true,
+                        runningBalance = bal
+                    )
+                ) + cur.transactions.take(44)
+            } else cur.transactions
+
+            cur.copy(
+                balance = bal,
+                todayExpenses = exp,
+                monthlyExpenses = cur.monthlyExpenses + opt.costRupiah,
+                reputation = rep,
+                inventory = inv,
+                eventPolicy = policy,
+                gensetRentedDay = gensetDay,
+                jobs = jobs,
+                transactions = updatedTx,
+                notifications = listOf(msg) + cur.notifications.take(15)
+            )
+        }
+        _activeModal.value = ActiveModal.NONE
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        postBanner("Keputusan '${opt.title}' diterapkan!")
+        autosaveNow(syncCloud = false)
+    }
+
+    fun upgradeWaitingSeats(): Boolean {
+        val st = _gameState.value
+        if (st.waitingSeatLevel >= 3) {
+            postBanner("Kursi tunggu sudah maksimal (5 kursi).")
+            return false
+        }
+        val cost = if (st.waitingSeatLevel == 1) 450_000L else 750_000L
+        if (st.balance < cost) {
+            postBanner("Saldo kurang! Butuh ${formatRupiah(cost)}.")
+            return false
+        }
+        _gameState.update { cur ->
+            val nextLv = (cur.waitingSeatLevel + 1).coerceAtMost(3)
+            val nextBal = cur.balance - cost
+            val tx = TransactionRecord(
+                id = nextId("tx_seat"),
+                txCode = "UPG-${cur.day}-${Random.nextInt(1000, 9999)}",
+                customerId = "upgrade",
+                customerName = "Upgrade Kursi Tunggu",
+                packageName = "Level $nextLv (${3 + nextLv - 1} Kursi)",
+                amount = cost,
+                method = PaymentMethod.CASH,
+                day = cur.day,
+                timeLabel = cur.timeFormatted,
+                dateLabel = cur.dateFormatted,
+                status = "Lunas",
+                isVerified = true,
+                isExpense = true,
+                runningBalance = nextBal
+            )
+            cur.copy(
+                balance = nextBal,
+                todayExpenses = cur.todayExpenses + cost,
+                monthlyExpenses = cur.monthlyExpenses + cost,
+                waitingSeatLevel = nextLv,
+                transactions = listOf(tx) + cur.transactions.take(44),
+                notifications = listOf("Kursi tunggu diupgrade ke Lv.$nextLv (${3 + nextLv - 1} kursi)!") + cur.notifications.take(15)
+            )
+        }
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        postBanner("Kursi tunggu bertambah!")
+        return true
+    }
+
+    fun setPickupDeliveryFee(fee: Long) {
+        _gameState.update { it.copy(pickupDeliveryFee = fee.coerceIn(10_000L, 100_000L)) }
     }
 
     fun showDialogue(
@@ -2550,15 +4006,551 @@ class GameViewModel(
         emotion: String,
         text: String,
         isPhoneCall: Boolean = false,
-        voiceType: String = "derrex"
+        voiceType: String = "derrex",
+        choices: List<DialogueChoice> = emptyList(),
+        portraitKey: String = "",
+        storyTag: String = ""
     ) {
-        _activeDialogue.value = DialogueEntry(speakerName, speakerRole, emotion, text, isPhoneCall, voiceType)
+        val entry = DialogueEntry(speakerName, speakerRole, emotion, text, isPhoneCall, voiceType, choices, portraitKey, storyTag)
+        _activeDialogue.value = entry
         audioManager.speakDialogue(text, voiceType)
+    }
+
+    fun enqueueDialogueSequence(entries: List<DialogueEntry>) {
+        if (entries.isEmpty()) return
+        dialogueQueue.clear()
+        val first = entries.first()
+        for (i in 1 until entries.size) {
+            dialogueQueue.addLast(entries[i])
+        }
+        _activeDialogue.value = first
+        audioManager.speakDialogue(first.text, first.voiceType)
+    }
+
+    fun selectDialogueChoice(choice: DialogueChoice) {
+        val cur = _activeDialogue.value ?: return
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        _gameState.update { st ->
+            val q = st.nanayQuest
+            val tagKey = cur.storyTag.ifBlank { choice.choiceTag.ifBlank { choice.id } }
+            val updatedChoices = if (tagKey.isNotBlank()) q.dialogChoices + (tagKey to choice.id) else q.dialogChoices
+            val nextAffection = (q.affection + choice.affectionDelta).coerceIn(0, 100)
+            val isCh3Coffee = cur.storyTag == "ch3_snacks"
+            val updatedEmployees = if (isCh3Coffee) {
+                st.employees.map { it.copy(morale = (it.morale + 6).coerceAtMost(100)) }
+            } else st.employees
+            st.copy(
+                fatigue = if (isCh3Coffee) (st.fatigue - 15).coerceAtLeast(0) else st.fatigue,
+                employees = updatedEmployees,
+                nanayQuest = q.copy(
+                    affection = nextAffection,
+                    dialogChoices = updatedChoices
+                )
+            )
+        }
+        val followText = choice.nextLine.ifBlank { "Terima kasih atas perhatianmu, Derrex!" }
+        val responseEntry = cur.copy(
+            emotion = choice.nextEmotion,
+            text = followText,
+            choices = emptyList()
+        )
+        _activeDialogue.value = responseEntry
+        audioManager.speakDialogue(followText, cur.voiceType)
     }
 
     fun dismissDialogue() {
         audioManager.stopVoice()
+        if (dialogueQueue.isNotEmpty()) {
+            val next = dialogueQueue.removeFirst()
+            _activeDialogue.value = next
+            audioManager.speakDialogue(next.text, next.voiceType)
+            return
+        }
         _activeDialogue.value = null
+        val triggerChapter = _gameState.value.nanayQuest.activeChapterTrigger
+        if (triggerChapter > 0) {
+            finalizeNanayChapterDialogue(triggerChapter)
+        } else if (_npcAgents.value.any { it.isNanaySpecial && it.nanayActivity == NanayActivityMode.CHATTING }) {
+            val stayPartner = _gameState.value.nanayQuest.highestCompletedChapter >= 5
+            _npcAgents.update { list ->
+                list.map { npc ->
+                    if (npc.isNanaySpecial) {
+                        if (stayPartner) {
+                            npc.copy(state = NpcState.INTERACTING, nanayActivity = NanayActivityMode.HELPING_OFFICE_ADMIN, isSpeaking = false)
+                        } else {
+                            npc.copy(state = NpcState.LEAVING, isSpeaking = false)
+                        }
+                    } else npc
+                }
+            }
+            if (!stayPartner) {
+                _gameState.update { it.copy(nanayQuest = it.nanayQuest.copy(isNanayInOffice = false)) }
+            }
+        }
+    }
+
+    // --- SECRET QUEST: NANAY & DERREX ---
+    fun isSafeForNanayStoryTrigger(ignoreWindow: Boolean = false): Boolean {
+        val st = _gameState.value
+        val tut = _tutorialStep.value
+        val tutDone = tut == null || tut == TutorialStep.COMPLETED
+        val timeOk = ignoreWindow || st.minuteOfDay in (8 * 60 + 25)..(16 * 60 + 15)
+        return _sceneMode.value == GameSceneMode.OFFICE_25D &&
+            _activeModal.value == ActiveModal.NONE &&
+            _activeDialogue.value == null &&
+            _lastJobGrade.value == null &&
+            !st.showEndOfDayReport &&
+            tutDone &&
+            timeOk &&
+            st.nanayQuest.activeChapterTrigger == 0
+    }
+
+    fun tryTriggerScheduledNanayArrival(ignoreMinuteWindow: Boolean = false): Boolean {
+        val st = _gameState.value
+        val q = st.nanayQuest
+        if (!isSafeForNanayStoryTrigger(ignoreMinuteWindow)) return false
+        if (nanayVisitedDay == st.day || q.isNanayInOffice) return false
+        if (st.day < q.nextVisitScheduledDay) return false
+        if (_npcAgents.value.any { it.isNanaySpecial }) return false
+
+        val eligibleChapter = NanayQuestEngine.nextEligibleChapter(st)
+        // Only spawn casual visits once Chapter 1 has been discovered
+        if (eligibleChapter == 0 && !q.isSecretDiscovered) return false
+
+        val hw = st.officeLevel.halfWidth
+        val doorZ = 0.20f
+        val act = if (eligibleChapter >= 5 || q.highestCompletedChapter >= 5) {
+            NanayActivityMode.HELPING_OFFICE_ADMIN
+        } else {
+            NanayActivityMode.VISITING_COUNTER
+        }
+        val nanayAgent = NanayQuestEngine.createNanayAgent(
+            hw = hw,
+            doorZ = doorZ,
+            carryingRouter = eligibleChapter in 1..2,
+            outfitVariant = NanayQuestEngine.outfitVariantForState(q, act),
+            activity = act
+        )
+        nanayVisitedDay = st.day
+        nanayWaitingCounterTriggered = false
+        nanayDerrexWalkPending = false
+        _npcAgents.update { it + nanayAgent }
+        _gameState.update { cur ->
+            cur.copy(nanayQuest = cur.nanayQuest.copy(isNanayInOffice = true))
+        }
+        _doorOpenAngle.value = 82f
+        audioManager.playSfx(SoundEffect.DOOR_CHIME)
+        return true
+    }
+
+    private fun partnerStationTarget(st: GameState, activity: NanayActivityMode): Triple<Float, Float, Float> {
+        val targetType = when (activity) {
+            NanayActivityMode.HELPING_OFFICE_ADMIN -> FurnitureType.PC_DESK
+            NanayActivityMode.CHECKING_STOCK -> FurnitureType.SUPPLY_RACK
+            NanayActivityMode.HELPING_CUSTOMERS -> FurnitureType.CASHIER_COUNTER
+            NanayActivityMode.RESTING_IN_OFFICE -> FurnitureType.CUSTOMER_SOFA
+            else -> FurnitureType.CASHIER_COUNTER
+        }
+        val f = st.furniture.firstOrNull { it.type == targetType }
+            ?: st.furniture.firstOrNull { it.type == FurnitureType.WAITING_CHAIRS }
+            ?: st.furniture.firstOrNull()
+            ?: return Triple(0.2f, 0.2f, 180f)
+        val rad = Math.toRadians(f.rotationDeg.toDouble()).toFloat()
+        return Triple(f.gridX + sin(rad) * 0.85f, f.gridZ + cos(rad) * 0.85f, (f.rotationDeg + 180f) % 360f)
+    }
+
+    private fun requestDerrexWalkToCounter(counter: PlacedFurniture?) {
+        nanayDerrexWalkPending = true
+        val rad = Math.toRadians((counter?.rotationDeg ?: 90).toDouble()).toFloat()
+        val approachX = (counter?.gridX ?: -1.35f) + sin(rad) * 0.95f
+        val approachZ = (counter?.gridZ ?: 1.35f) + cos(rad) * 0.95f
+        val facingYaw = ((counter?.rotationDeg ?: 90) + 180f) % 360f
+        _derrexWalkRequests.tryEmit(
+            PendingDerrexWalkRequest(
+                targetX = approachX,
+                targetZ = approachZ,
+                facingYaw = facingYaw,
+                actionTag = "nanay_counter"
+            )
+        )
+    }
+
+    fun meetNanayInOffice() {
+        val st = _gameState.value
+        val nanay = _npcAgents.value.firstOrNull { it.isNanaySpecial }
+        if (nanay == null || !st.nanayQuest.isNanayInOffice) {
+            postBanner("Nanay belum berada di kantor saat ini.")
+            return
+        }
+        val counter = st.furniture.firstOrNull { it.type == FurnitureType.CASHIER_COUNTER }
+        requestDerrexWalkToCounter(counter)
+    }
+
+    fun onDerrexArrivedAtNanayCounter() {
+        if (!nanayDerrexWalkPending && _activeDialogue.value != null) return
+        nanayDerrexWalkPending = false
+        val st = _gameState.value
+        if (!st.nanayQuest.isNanayInOffice) return
+        val chapter = NanayQuestEngine.nextEligibleChapter(st)
+        val cashierName = st.employees.firstOrNull {
+            (it.role == EmployeeRole.CASHIER || it.role == EmployeeRole.ADMIN) && it.assignedJobId == null
+        }?.name
+
+        _npcAgents.update { list ->
+            list.map { npc ->
+                if (npc.isNanaySpecial) {
+                    npc.copy(state = NpcState.INTERACTING, nanayActivity = NanayActivityMode.CHATTING, isSpeaking = true)
+                } else npc
+            }
+        }
+
+        if (chapter > 0) {
+            _gameState.update { cur ->
+                cur.copy(
+                    nanayQuest = cur.nanayQuest.copy(
+                        activeChapterTrigger = chapter,
+                        isSecretDiscovered = true
+                    )
+                )
+            }
+            val entries = NanayQuestEngine.buildChapterDialogueSequence(st, chapter, cashierName)
+            enqueueDialogueSequence(entries)
+        } else {
+            val (ctxKey, casualEntries) = NanayQuestEngine.buildCasualVisitDialogue(st)
+            _gameState.update { cur ->
+                val isAnniv = ctxKey.startsWith("anniversary")
+                cur.copy(
+                    nanayQuest = cur.nanayQuest.copy(
+                        lastSpokenContextKey = ctxKey,
+                        meetingsCount = cur.nanayQuest.meetingsCount + 1,
+                        affection = (cur.nanayQuest.affection + 2).coerceIn(0, 100),
+                        anniversaryDayLastCelebrated = if (isAnniv) cur.day else cur.nanayQuest.anniversaryDayLastCelebrated
+                    )
+                )
+            }
+            enqueueDialogueSequence(casualEntries)
+        }
+    }
+
+    private fun finalizeNanayChapterDialogue(chapter: Int) {
+        _gameState.update { st ->
+            val q = st.nanayQuest
+            val nextMeetings = q.meetingsCount + 1
+            val nextCompleted = maxOf(q.highestCompletedChapter, chapter)
+            val baseAff = when (chapter) {
+                1 -> maxOf(q.affection, 12)
+                2 -> maxOf(q.affection, 26)
+                3 -> maxOf(q.affection, 48)
+                4 -> maxOf(q.affection, 64)
+                5 -> maxOf(q.affection, 80)
+                else -> q.affection.coerceAtLeast(85)
+            }
+            val nextStage = when (chapter) {
+                1 -> if (q.relationshipStage.ordinal < NanayRelationshipStage.ACQUAINTANCE.ordinal) NanayRelationshipStage.ACQUAINTANCE else q.relationshipStage
+                2 -> if (q.relationshipStage.ordinal < NanayRelationshipStage.FRIEND.ordinal) NanayRelationshipStage.FRIEND else q.relationshipStage
+                3 -> if (q.relationshipStage.ordinal < NanayRelationshipStage.CLOSE.ordinal) NanayRelationshipStage.CLOSE else q.relationshipStage
+                4 -> if (q.relationshipStage.ordinal < NanayRelationshipStage.CRUSH.ordinal) NanayRelationshipStage.CRUSH else q.relationshipStage
+                5 -> if (q.relationshipStage.ordinal < NanayRelationshipStage.DATING.ordinal) NanayRelationshipStage.DATING else q.relationshipStage
+                else -> q.relationshipStage
+            }
+            val nextVisit = NanayQuestEngine.scheduleNextChapterDay(st.day, q.scheduleSeed, chapter + 1)
+            val nextPrep = if (chapter >= 6 && q.weddingPrepStage == 0) 1 else q.weddingPrepStage
+
+            val extraJobs = if (chapter == 1 && st.jobs.none { it.id == "job_nanay_ch1" }) {
+                listOf(
+                    JobOrder(
+                        id = "job_nanay_ch1",
+                        customerId = NanayQuestEngine.NANAY_NPC_ID,
+                        customerName = NanayQuestEngine.NANAY_NAME,
+                        zone = ServiceZone.PERKAMPUNGAN,
+                        houseIndex = 0,
+                        type = JobType.SERVICE_REPAIR,
+                        packageId = "pkg_family",
+                        issueSummary = "Router rumah Nanay sering terputus — cek PCB, solder ulang & kalibrasi antena.",
+                        minigameSequence = listOf(
+                            MinigameType.ROUTER_TROUBLESHOOTING,
+                            MinigameType.CLEANING_DUST,
+                            MinigameType.PCB_DIAGNOSTIC,
+                            MinigameType.SOLDERING,
+                            MinigameType.INTERNET_TESTING
+                        ),
+                        requiredRouters = 0,
+                        requiredCables = 1,
+                        requiredConnectors = 1,
+                        rewardFee = 320_000L,
+                        difficulty = 1,
+                        deadlineDay = st.day + 2,
+                        deviceCondition = DeviceCondition.FAULTY_COMPONENT,
+                        locationType = FieldLocationType.MODERN_HOUSE
+                    )
+                ) + st.jobs
+            } else st.jobs
+
+            val notif = when (chapter) {
+                1 -> "Kenalan baru: Nanay menitipkan servis router di Nayrex Network!"
+                3 -> "Nanay membawakan kopi hangat & camilan — kelelahan berkurang & moral tim naik!"
+                5 -> "Nanay kini ikut membantu operasional harian Nayrex Network saat berkunjung!"
+                6 -> "Rencana pernikahan Derrex & Nanay terbuka di menu Kontak Rexme!"
+                else -> "Hubungan dengan Nanay semakin akrab (${nextStage.label})."
+            }
+
+            st.copy(
+                jobs = extraJobs,
+                nanayQuest = q.copy(
+                    isSecretDiscovered = true,
+                    activeChapterTrigger = 0,
+                    highestCompletedChapter = nextCompleted,
+                    meetingsCount = nextMeetings,
+                    affection = baseAff.coerceIn(0, 100),
+                    relationshipStage = nextStage,
+                    nextVisitScheduledDay = nextVisit,
+                    weddingPrepStage = nextPrep
+                ),
+                notifications = (listOf(notif) + st.notifications).take(16)
+            )
+        }
+        // Let Nanay stay in partner activity if Chapter >= 5, else leave politely after interaction
+        val stayInOffice = _gameState.value.nanayQuest.highestCompletedChapter >= 5
+        _npcAgents.update { list ->
+            list.map { npc ->
+                if (npc.isNanaySpecial) {
+                    if (stayInOffice) {
+                        npc.copy(
+                            state = NpcState.INTERACTING,
+                            nanayActivity = NanayActivityMode.HELPING_OFFICE_ADMIN,
+                            nanayOutfitVariant = "partner",
+                            carryingRouter = false,
+                            isSpeaking = false
+                        )
+                    } else {
+                        npc.copy(state = NpcState.LEAVING, isSpeaking = false)
+                    }
+                } else npc
+            }
+        }
+        if (!stayInOffice) {
+            _gameState.update { it.copy(nanayQuest = it.nanayQuest.copy(isNanayInOffice = false)) }
+        }
+        autosaveNow(syncCloud = true)
+    }
+
+    fun performNanayAssist(assistType: String): Boolean {
+        val st = _gameState.value
+        val q = st.nanayQuest
+        if (q.highestCompletedChapter < 5 && !q.isMarried) {
+            postBanner("Fitur bantuan Nanay terbuka setelah Chapter 5.")
+            return false
+        }
+        when (assistType) {
+            "admin" -> {
+                if (q.assistAdminDoneToday) {
+                    postBanner("Nanay sudah merapikan administrasi & tagihan hari ini.")
+                    return false
+                }
+                val bonus = 140_000L
+                _gameState.update { cur ->
+                    val updatedCusts = cur.customers.map { c ->
+                        if (c.hasUnpaidBill) c.copy(hasUnpaidBill = false, status = CustomerStatus.ACTIVE, lastPaidDay = cur.day) else c
+                    }
+                    cur.copy(
+                        balance = cur.balance + bonus,
+                        todayRevenue = cur.todayRevenue + bonus,
+                        customers = updatedCusts,
+                        nanayQuest = cur.nanayQuest.copy(lastAssistDay = cur.day, assistAdminDoneToday = true),
+                        notifications = (listOf("Nanay membantu verifikasi tagihan admin (+${formatRupiah(bonus)}).") + cur.notifications).take(16)
+                    )
+                }
+                postBanner("Nanay membantu merapikan tagihan & pembukuan (+Rp 140.000)!")
+                return true
+            }
+            "stock" -> {
+                if (q.assistStockDoneToday) {
+                    postBanner("Nanay sudah memeriksa rak stok hari ini.")
+                    return false
+                }
+                _gameState.update { cur ->
+                    cur.copy(
+                        inventory = cur.inventory.copy(connectors = cur.inventory.connectors + 2),
+                        nanayQuest = cur.nanayQuest.copy(lastAssistDay = cur.day, assistStockDoneToday = true),
+                        notifications = (listOf("Nanay merapikan rak & menemukan +2 konektor cadangan!") + cur.notifications).take(16)
+                    )
+                }
+                postBanner("Nanay merapikan rak stok & menambah +2 konektor!")
+                return true
+            }
+            else -> {
+                if (q.assistCustomerDoneToday) {
+                    postBanner("Nanay sudah menyambut pelanggan hari ini.")
+                    return false
+                }
+                _gameState.update { cur ->
+                    cur.copy(
+                        reputation = (cur.reputation + 2).coerceIn(0, 100),
+                        customers = cur.customers.map { it.copy(satisfaction = (it.satisfaction + 3).coerceAtMost(100)) },
+                        nanayQuest = cur.nanayQuest.copy(lastAssistDay = cur.day, assistCustomerDoneToday = true),
+                        notifications = (listOf("Nanay menyambut tamu konter dengan ramah (+2 Reputasi)!") + cur.notifications).take(16)
+                    )
+                }
+                postBanner("Keramahan Nanay di konter menaikkan reputasi +2!")
+                return true
+            }
+        }
+    }
+
+    fun chooseWeddingDate(daysAhead: Int) {
+        _gameState.update { st ->
+            val chosenDay = st.day + daysAhead.coerceIn(1, 7)
+            val q = st.nanayQuest
+            val ready = q.weddingVenue.isNotBlank() && q.weddingBudgetPaid && q.weddingInvitesSent.isNotEmpty()
+            st.copy(
+                nanayQuest = q.copy(
+                    weddingPrepStage = if (ready) 2 else maxOf(q.weddingPrepStage, 1),
+                    weddingDateDay = chosenDay
+                )
+            )
+        }
+    }
+
+    fun chooseWeddingVenue(venue: String) {
+        _gameState.update { st ->
+            val q = st.nanayQuest
+            val ready = q.weddingDateDay > 0 && q.weddingBudgetPaid && q.weddingInvitesSent.isNotEmpty()
+            st.copy(
+                nanayQuest = q.copy(
+                    weddingPrepStage = if (ready) 2 else maxOf(q.weddingPrepStage, 1),
+                    weddingVenue = venue
+                )
+            )
+        }
+    }
+
+    fun payWeddingBudget(): Boolean {
+        val st = _gameState.value
+        val q = st.nanayQuest
+        if (q.weddingBudgetPaid) return true
+        if (st.balance < NanayQuestEngine.WEDDING_BUDGET_COST) {
+            postBanner("Saldo kurang untuk biaya resepsi (${formatRupiah(NanayQuestEngine.WEDDING_BUDGET_COST)})")
+            return false
+        }
+        audioManager.playSfx(SoundEffect.CASH_REGISTER)
+        _gameState.update { cur ->
+            val nextBal = cur.balance - NanayQuestEngine.WEDDING_BUDGET_COST
+            val ready = cur.nanayQuest.weddingDateDay > 0 && cur.nanayQuest.weddingVenue.isNotBlank() && cur.nanayQuest.weddingInvitesSent.isNotEmpty()
+            val tx = TransactionRecord(
+                id = nextId("tx_wed"),
+                txCode = "WED-${cur.day}",
+                customerId = NanayQuestEngine.NANAY_NPC_ID,
+                customerName = "Persiapan Pernikahan Derrex & Nanay",
+                packageName = "Acara & Dekorasi",
+                amount = NanayQuestEngine.WEDDING_BUDGET_COST,
+                method = PaymentMethod.TRANSFER,
+                day = cur.day,
+                timeLabel = cur.timeFormatted,
+                dateLabel = cur.dateFormatted,
+                status = "Lunas",
+                isVerified = true,
+                isExpense = true,
+                runningBalance = nextBal
+            )
+            cur.copy(
+                balance = nextBal,
+                todayExpenses = cur.todayExpenses + NanayQuestEngine.WEDDING_BUDGET_COST,
+                transactions = listOf(tx) + cur.transactions.take(44),
+                nanayQuest = cur.nanayQuest.copy(
+                    weddingBudgetPaid = true,
+                    weddingPrepStage = if (ready) 2 else maxOf(cur.nanayQuest.weddingPrepStage, 1)
+                ),
+                notifications = (listOf("Anggaran pernikahan dengan Nanay siap!") + cur.notifications).take(16)
+            )
+        }
+        return true
+    }
+
+    fun toggleWeddingInvite(target: String) {
+        _gameState.update { st ->
+            val q = st.nanayQuest
+            val updatedInvites = if (target in q.weddingInvitesSent) q.weddingInvitesSent - target else q.weddingInvitesSent + target
+            val ready = q.weddingDateDay > 0 && q.weddingVenue.isNotBlank() && q.weddingBudgetPaid && updatedInvites.isNotEmpty()
+            st.copy(
+                nanayQuest = q.copy(
+                    weddingInvitesSent = updatedInvites,
+                    weddingPrepStage = if (ready) 2 else maxOf(q.weddingPrepStage, 1)
+                )
+            )
+        }
+    }
+
+    fun launchWeddingCeremony(): Boolean {
+        val st = _gameState.value
+        val q = st.nanayQuest
+        if (q.highestCompletedChapter < 5 || q.relationshipStage != NanayRelationshipStage.DATING || q.affection < 80) {
+            postBanner("Selesaikan semua syarat Chapter 5 & kedekatan (min 80%) sebelum menikah!")
+            return false
+        }
+        if (q.weddingVenue.isBlank() || !q.weddingBudgetPaid || q.weddingInvitesSent.isEmpty() || q.weddingDateDay <= 0) {
+            postBanner("Lengkapi tanggal, lokasi, biaya acara, dan daftar undangan terlebih dahulu!")
+            return false
+        }
+        _npcAgents.update { list ->
+            val withoutNanay = list.filterNot { it.isNanaySpecial }
+            withoutNanay + NanayQuestEngine.createNanayAgent(
+                hw = st.officeLevel.halfWidth,
+                doorZ = 0.2f,
+                carryingRouter = false,
+                outfitVariant = "wedding",
+                activity = NanayActivityMode.WEDDING_CEREMONY
+            ).copy(x = 0.3f, z = 0.6f, state = NpcState.INTERACTING)
+        }
+        _gameState.update { cur ->
+            cur.copy(nanayQuest = cur.nanayQuest.copy(isNanayInOffice = true))
+        }
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        _activeModal.value = ActiveModal.WEDDING_CUTSCENE
+        return true
+    }
+
+    fun completeWeddingCutscene() {
+        val st = _gameState.value
+        val q = st.nanayQuest
+        if (q.highestCompletedChapter < 5 || (!q.weddingBudgetPaid)) {
+            postBanner("Persiapan pernikahan belum selesai.")
+            return
+        }
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        _gameState.update { cur ->
+            val curQ = cur.nanayQuest
+            val unlocked = cur.unlockedAchievementIds.toMutableSet()
+            unlocked += "nanay_forever"
+            cur.copy(
+                reputation = (cur.reputation + 10).coerceIn(0, 100),
+                companyXp = cur.companyXp + 300,
+                unlockedAchievementIds = unlocked.toList(),
+                nanayQuest = curQ.copy(
+                    isSecretDiscovered = true,
+                    highestCompletedChapter = 6,
+                    relationshipStage = NanayRelationshipStage.MARRIED,
+                    affection = 100,
+                    isMarried = true,
+                    marriedDay = cur.day,
+                    weddingPrepStage = 3,
+                    weddingPhotoUnlocked = true,
+                    isNanayInOffice = true,
+                    activeChapterTrigger = 0,
+                    nextVisitScheduledDay = NanayQuestEngine.scheduleNextChapterDay(cur.day, curQ.scheduleSeed, 7)
+                ),
+                notifications = (listOf("Selamat! Derrex & Nanay resmi menikah! Foto Kenangan tersimpan di Rexme.") + cur.notifications).take(16)
+            )
+        }
+        _npcAgents.update { list ->
+            list.map { npc ->
+                if (npc.isNanaySpecial) {
+                    npc.copy(nanayActivity = NanayActivityMode.HELPING_OFFICE_ADMIN, nanayOutfitVariant = "partner", isSpeaking = false)
+                } else npc
+            }
+        }
+        _activeModal.value = ActiveModal.NONE
+        autosaveNow(syncCloud = true)
+        postBanner("Pernikahan Derrex & Nanay sah! Nanay kini mendampingi Nayrex Network.")
     }
 
     fun triggerCustomerPhoneCall() {

@@ -55,7 +55,7 @@ enum class FurnitureType(
     LED_WORK_LAMP("Lampu Kerja LED Meja", 1_100_000L, 1, 0.45f, 0.45f, "Pencahayaan Meja Kerja", FurnitureCategory.LIGHTING, "Servis & kalibrasi 3D lebih cepat & akurat."),
     WALL_PLANT("Tanaman Hias Kantor", 650_000L, 1, 0.55f, 0.55f, "Dekorasi Ruangan Asri", FurnitureCategory.OFFICE_DECOR, "Ruang tunggu lebih segar, kepuasan +5%."),
     PROMO_BOARD("Papan Jadwal & Promo", 1_400_000L, 1, 1.2f, 0.25f, "Cek Jadwal & Orderan", FurnitureCategory.WALL_DECOR, "Menarik +10% peluang pelanggan baru."),
-    STANDING_FAN("Kipas Angin & Pendingin", 850_000L, 2, 0.55f, 0.55f, "Sirkulasi Udara Kantor", FurnitureCategory.OFFICE_DECOR, "Kenyamanan ruang kerja & kesabaran tamu +10%."),
+    STANDING_FAN("Kipas Angin & Pendingin", 850_000L, 1, 0.55f, 0.55f, "Sirkulasi Udara Kantor", FurnitureCategory.OFFICE_DECOR, "Kenyamanan ruang kerja & kesabaran tamu +10%."),
     TECH_DESK("Meja Kerja Teknisi", 2_800_000L, 2, 1.35f, 0.78f, "Atur Tugas Teknisi", FurnitureCategory.WORKSHOP_FURNITURE, "Slot meja tambahan untuk pegawai teknis."),
     SERVER_RACK("Rak Server & OLT Core", 8_500_000L, 2, 0.95f, 0.95f, "Pantau Server & Bandwidth", FurnitureCategory.NETWORK_DISPLAY, "Menambah keandalan jaringan & kapasitas OLT."),
     CUSTOMER_SOFA("Sofa Tamu VIP", 2_400_000L, 2, 1.85f, 0.85f, "Sambut Pelanggan VIP", FurnitureCategory.OFFICE_DECOR, "Meningkatkan reputasi & nilai kesepakatan bisnis."),
@@ -203,6 +203,57 @@ enum class NpcAgeGroup(val heightScale: Float) {
     SENIOR(0.95f)
 }
 
+enum class NanayRelationshipStage(val label: String) {
+    STRANGER("Pelanggan Baru"),
+    ACQUAINTANCE("Kenalan"),
+    FRIEND("Teman"),
+    CLOSE("Akrab"),
+    CRUSH("Saling Tertarik"),
+    DATING("Pasangan"),
+    MARRIED("Suami Istri")
+}
+
+enum class NanayActivityMode {
+    NONE,
+    VISITING_COUNTER,
+    WAITING_SEATED,
+    CHATTING,
+    HELPING_OFFICE_ADMIN,
+    CHECKING_STOCK,
+    HELPING_CUSTOMERS,
+    RESTING_IN_OFFICE,
+    WEDDING_CEREMONY
+}
+
+@Keep
+data class NanayQuestState(
+    val scheduleSeed: Long = 0L,
+    val chapter1ScheduledDay: Int = 18,
+    val nextVisitScheduledDay: Int = 18,
+    val highestCompletedChapter: Int = 0,
+    val relationshipStage: NanayRelationshipStage = NanayRelationshipStage.STRANGER,
+    val affection: Int = 0,
+    val meetingsCount: Int = 0,
+    val isSecretDiscovered: Boolean = false,
+    val isNanayInOffice: Boolean = false,
+    val activeChapterTrigger: Int = 0,
+    val dialogChoices: Map<String, String> = emptyMap(),
+    val isMarried: Boolean = false,
+    val marriedDay: Int = 0,
+    val lastAssistDay: Int = 0,
+    val assistAdminDoneToday: Boolean = false,
+    val assistStockDoneToday: Boolean = false,
+    val assistCustomerDoneToday: Boolean = false,
+    val weddingPrepStage: Int = 0,
+    val weddingDateDay: Int = 0,
+    val weddingVenue: String = "",
+    val weddingBudgetPaid: Boolean = false,
+    val weddingInvitesSent: List<String> = emptyList(),
+    val weddingPhotoUnlocked: Boolean = false,
+    val lastSpokenContextKey: String = "",
+    val anniversaryDayLastCelebrated: Int = 0
+)
+
 @Keep
 data class NpcCustomerAgent(
     val id: String = "",
@@ -223,7 +274,47 @@ data class NpcCustomerAgent(
     val outfitStyle: NpcOutfitStyle = NpcOutfitStyle.CASUAL,
     val ageGroup: NpcAgeGroup = NpcAgeGroup.ADULT,
     val heightFactor: Float = 1.0f,
-    val isSpeaking: Boolean = false
+    val isSpeaking: Boolean = false,
+    val isNanaySpecial: Boolean = false,
+    val nanayActivity: NanayActivityMode = NanayActivityMode.NONE,
+    val nanayOutfitVariant: String = "casual",
+    val queueSlot: Int = -1,
+    val linkedJobId: String = "",
+    val pickupMode: ServicePickupMode = ServicePickupMode.DITUNGGU,
+    val patience: Int = 100,
+    val maxPatienceTicks: Int = 180,
+    val bubbleText: String = "",
+    val bubbleTimerTicks: Int = 0,
+    val angryLeaving: Boolean = false
+)
+
+enum class ServicePickupMode(val label: String, val badge: String) {
+    DITUNGGU("Ditunggu Langsung", "DITUNGGU"),
+    DITINGGAL("Ditinggal (Ambil Besok/Nanti)", "DITINGGAL")
+}
+
+enum class BargainStatus {
+    NEGOTIATING,
+    AGREED,
+    WALKED_AWAY
+}
+
+@Keep
+data class ServiceNegotiationState(
+    val npcId: String = "",
+    val jobId: String = "",
+    val customerName: String = "",
+    val deviceSummary: String = "Servis Router WiFi",
+    val basePrice: Long = 280_000L,
+    val customerOffer: Long = 235_000L,
+    val playerCounterPrice: Long = 280_000L,
+    val patience: Int = 100,
+    val rounds: Int = 0,
+    val chosenPickupMode: ServicePickupMode = ServicePickupMode.DITUNGGU,
+    val pickupDaysAhead: Int = 1,
+    val includeWarranty: Boolean = false,
+    val customerMessage: String = "Mas Derrex, bisa kurang dikit nggak biaya servisnya?",
+    val status: BargainStatus = BargainStatus.NEGOTIATING
 )
 
 enum class RouterVariant(val label: String, val antennaCount: Int) {
@@ -526,8 +617,17 @@ data class JobOrder(
     val customMonthlyFee: Long = 185_000L,
     val deviceCondition: DeviceCondition = DeviceCondition.NORMAL,
     val locationType: FieldLocationType = FieldLocationType.SIMPLE_HOUSE,
-    val isEmergencyOutage: Boolean = false
-)
+    val isEmergencyOutage: Boolean = false,
+    val pickupMode: ServicePickupMode = ServicePickupMode.DITUNGGU,
+    val pickupScheduledDay: Int = 1,
+    val readyForPickup: Boolean = false,
+    val initialOfferFee: Long = 0L,
+    val agreedPrice: Long = 0L,
+    val bargainCompleted: Boolean = false,
+    val bargainWarrantyIncluded: Boolean = false
+) {
+    val effectiveFee: Long get() = if (agreedPrice > 0L) agreedPrice else rewardFee
+}
 
 enum class EmployeeRole(val title: String, val baseWeeklySalary: Long) {
     INSTALL_TECH("Teknisi Lapangan", 1_100_000L),
@@ -612,6 +712,51 @@ data class MarketEvent(
     val demandDeltaPct: Int = 0
 )
 
+enum class DynamicEventKind(val title: String, val tagLabel: String) {
+    COMPETITOR_PRICE_WAR("Perang Harga Pesaing!", "PERANG HARGA"),
+    RAIN_DELIVERY_SERVICE("Hujan: Jasa Antar-Jemput Router", "ANTAR-JEMPUT HUJAN"),
+    SUPPLIER_FLASH_SALE("Flash Sale Stok Supplier (-30%)", "FLASH SALE"),
+    VIRAL_LOCAL_REVIEW("Review Viral Warga Sekitar", "VIRAL LOKAL"),
+    FIBER_BACKBONE_SURGE("Lonjakan Trafik OLT Pusat", "JARINGAN"),
+    COMPETITOR_OUTAGE_OPP("Pesaing Alami Gangguan Massal", "PELUANG PASAR"),
+    POWER_OUTAGE_GENSET("Pemadaman Listrik Wilayah!", "PEMADAMAN LISTRIK"),
+    CORPORATE_CONTRACT("Tawaran Kontrak WiFi Korporat", "KONTRAK BISNIS")
+}
+
+@Keep
+data class EventChoiceOption(
+    val id: String = "",
+    val title: String = "",
+    val effectSummary: String = "",
+    val costRupiah: Long = 0L
+)
+
+@Keep
+data class PendingBusinessEvent(
+    val id: String = "",
+    val kind: DynamicEventKind = DynamicEventKind.COMPETITOR_PRICE_WAR,
+    val title: String = "",
+    val description: String = "",
+    val triggeredDay: Int = 1,
+    val choices: List<EventChoiceOption> = emptyList()
+)
+
+@Keep
+data class EventPolicyState(
+    val priceWarEndDay: Int = 0,
+    val priceWarResponse: String = "", // "", "LOWER_PRICE", "BANNER_FIXED", "FREE_CONNECTOR"
+    val priceMultiplier: Float = 1.0f,
+    val bannerInstalled: Boolean = false,
+    val bannerText: String = "",
+    val rainDeliveryActive: Boolean = false,
+    val rainDeliveryCutPct: Int = 15,
+    val flashSaleUsedDay: Int = 0,
+    val lastDynamicEventDay: Int = 0,
+    val lastRainEventDay: Int = 0,
+    val pendingEvent: PendingBusinessEvent? = null,
+    val activeEventBadge: String = ""
+)
+
 @Keep
 data class CompetitorIsp(
     val id: String = "",
@@ -693,10 +838,27 @@ enum class WeatherType(
     STORM("Badai Petir", 0.62f, 0.65f, 1.0f, 0.055f)
 }
 
-enum class VehicleType(val displayName: String, val cost: Long, val travelSpeedBoost: Float) {
-    FOOT("Jalan Kaki", 0L, 1.0f),
-    MOTORBIKE("Motor Operasional", 7_500_000L, 1.6f),
-    TECH_VAN("Mobil Teknisi Nayrex", 26_000_000L, 2.2f)
+@Keep
+data class VehicleLogisticsState(
+    val engineUpgradeLevel: Int = 1,
+    val cargoUpgradeLevel: Int = 1,
+    val fuelTankLevel: Int = 1,
+    val fuelPercent: Float = 100f,
+    val loadedRouters: Int = 1,
+    val loadedCables: Int = 2
+)
+
+enum class VehicleType(
+    val displayName: String,
+    val cost: Long,
+    val travelSpeedBoost: Float,
+    val baseRouterCapacity: Int,
+    val baseCableCapacity: Int,
+    val baseFuelTankLiters: Int
+) {
+    FOOT("Jalan Kaki", 0L, 1.0f, 2, 3, 0),
+    MOTORBIKE("Motor Operasional", 7_500_000L, 1.6f, 4, 8, 12),
+    TECH_VAN("Mobil Teknisi Nayrex", 26_000_000L, 2.2f, 10, 20, 48)
 }
 
 enum class TechnicianRank(val title: String, val minXp: Int) {
@@ -871,13 +1033,26 @@ data class DailyFinanceSummary(
 )
 
 @Keep
+data class DialogueChoice(
+    val id: String = "",
+    val label: String = "",
+    val affectionDelta: Int = 0,
+    val nextLine: String = "",
+    val nextEmotion: String = "Tersenyum",
+    val choiceTag: String = ""
+)
+
+@Keep
 data class DialogueEntry(
     val speakerName: String = "",
     val speakerRole: String = "",
     val emotion: String = "Ramah",
     val text: String = "",
     val isPhoneCall: Boolean = false,
-    val voiceType: String = "derrex" // derrex, customer_male, customer_female, tech
+    val voiceType: String = "derrex", // derrex, customer_male, customer_female, tech
+    val choices: List<DialogueChoice> = emptyList(),
+    val portraitKey: String = "",
+    val storyTag: String = ""
 )
 
 @Keep
@@ -935,6 +1110,7 @@ data class GameState(
     val branchCount: Int = 1,
     val unlockedZones: List<ServiceZone> = listOf(ServiceZone.PERKAMPUNGAN),
     val ownedVehicle: VehicleType = VehicleType.FOOT,
+    val vehicleLogistics: VehicleLogisticsState = VehicleLogisticsState(),
     val weather: WeatherType = WeatherType.SUNNY,
     val activeOutageZone: ServiceZone? = null,
     val aiTier: AiTier = AiTier.NONE,
@@ -966,7 +1142,18 @@ data class GameState(
     val weeklyJobsCompleted: Int = 0,
     val weeklyJobsTarget: Int = 8,
     val loyalCustomersCount: Int = 0,
-    val unlockedAchievementIds: List<String> = emptyList()
+    val unlockedAchievementIds: List<String> = emptyList(),
+    val nanayQuest: NanayQuestState = NanayQuestState(),
+    val eventPolicy: EventPolicyState = EventPolicyState(),
+    val warrantyClaimsCount: Int = 0,
+    val angryWalkOutsCount: Int = 0,
+    val pickupDeliveryFee: Long = 25_000L,
+    val gensetRentedDay: Int = 0,
+    val waitingSeatLevel: Int = 1,
+    val cameraZoomPref: Float = 1.0f,
+    val cameraYawPref: Float = 0f,
+    val cameraPanXPref: Float = 0f,
+    val cameraPanZPref: Float = 0f
 ) {
     val activeCustomersCount: Int get() = customers.count { it.status == CustomerStatus.ACTIVE || it.status == CustomerStatus.DUE_SOON }
     val usedBandwidthMbps: Int get() = customers.filter { it.status == CustomerStatus.ACTIVE || it.status == CustomerStatus.DUE_SOON }
@@ -993,14 +1180,30 @@ data class GameState(
         val mName = months.getOrElse((month - 1).coerceIn(0, 11)) { "Jan" }
         return "Hari $day • $dayOfMonth $mName $year"
     }
+    val maxVehicleRouterCapacity: Int get() =
+        ownedVehicle.baseRouterCapacity + (vehicleLogistics.cargoUpgradeLevel - 1) * (if (ownedVehicle == VehicleType.TECH_VAN) 4 else 2)
+    val maxVehicleCableCapacity: Int get() =
+        ownedVehicle.baseCableCapacity + (vehicleLogistics.cargoUpgradeLevel - 1) * (if (ownedVehicle == VehicleType.TECH_VAN) 6 else 3)
+    val effectiveVehicleSpeedBoost: Float get() = when {
+        ownedVehicle == VehicleType.FOOT -> 1.0f
+        vehicleLogistics.fuelPercent <= 1f -> 0.85f
+        else -> ownedVehicle.travelSpeedBoost + (vehicleLogistics.engineUpgradeLevel - 1) * 0.28f
+    }
+    val fuelBurnPerTripPct: Float get() = when (ownedVehicle) {
+        VehicleType.FOOT -> 0f
+        VehicleType.MOTORBIKE -> (16f - (vehicleLogistics.fuelTankLevel - 1) * 3f).coerceAtLeast(7f)
+        VehicleType.TECH_VAN -> (22f - (vehicleLogistics.fuelTankLevel - 1) * 4f).coerceAtLeast(10f)
+    }
+    val estimatedFieldTravelMinutes: Int get() =
+        (28f / (effectiveVehicleSpeedBoost * weather.movementMultiplier)).toInt().coerceIn(6, 55)
 }
 
 fun defaultLevel1Furniture(): List<PlacedFurniture> = listOf(
     PlacedFurniture("furn_pc_1", FurnitureType.PC_DESK, -1.9f, -1.9f, 0),
     PlacedFurniture("furn_bench_1", FurnitureType.REPAIR_BENCH, 2.2f, -1.8f, 0),
     PlacedFurniture("furn_rack_1", FurnitureType.SUPPLY_RACK, 0.2f, -2.5f, 0),
-    PlacedFurniture("furn_cashier_1", FurnitureType.CASHIER_COUNTER, -2.1f, 0.8f, 90),
-    PlacedFurniture("furn_wait_1", FurnitureType.WAITING_CHAIRS, -2.7f, 2.5f, 90),
+    PlacedFurniture("furn_cashier_1", FurnitureType.CASHIER_COUNTER, -1.35f, 1.35f, 90),
+    PlacedFurniture("furn_wait_1", FurnitureType.WAITING_CHAIRS, -3.72f, 2.25f, 90),
     PlacedFurniture("furn_plant_1", FurnitureType.WALL_PLANT, 3.2f, -2.6f, 0)
 )
 

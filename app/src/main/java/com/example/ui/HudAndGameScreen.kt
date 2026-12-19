@@ -8,8 +8,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -77,6 +80,7 @@ fun NayrexGameRoot(
     val lastJobGrade by vm.lastJobGrade.collectAsStateWithLifecycle()
     val repairWork by vm.repairWorkState.collectAsStateWithLifecycle()
     val npcAgents by vm.npcAgents.collectAsStateWithLifecycle()
+    val serviceNegotiation by vm.serviceNegotiation.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -86,6 +90,16 @@ fun NayrexGameRoot(
 
     LaunchedEffect(snapshot) {
         renderer.snapshot = snapshot
+    }
+
+    LaunchedEffect(renderer) {
+        vm.derrexWalkRequests.collect { req ->
+            renderer.walkToStation(req.targetX, req.targetZ, req.facingYaw) {
+                if (req.actionTag == "nanay_counter") {
+                    vm.onDerrexArrivedAtNanayCounter()
+                }
+            }
+        }
     }
 
     LaunchedEffect(activeModal, isAppLoading) {
@@ -153,16 +167,47 @@ fun NayrexGameRoot(
                 .fillMaxSize()
                 .pointerInput(sceneMode) {
                     if (sceneMode == GameSceneMode.OFFICE_25D || sceneMode == GameSceneMode.FIELD_3D) {
-                        detectTapGestures { offset ->
-                            val hitId = renderer.pickStationAtScreenTap(offset.x, offset.y)
-                            if (hitId != null) {
-                                vm.walkDerrexToStation(hitId, renderer)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val downPos = down.position
+                            var movedTotal = 0f
+                            var pinchOccurred = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.count { it.pressed }
+                                if (pressed == 0) break
+                                if (pressed >= 2) {
+                                    pinchOccurred = true
+                                    val zoom = event.calculateZoom()
+                                    if (kotlin.math.abs(zoom - 1f) > 0.005f) {
+                                        vm.zoomCameraBy(zoom)
+                                    }
+                                    val pan = event.calculatePan()
+                                    if (pan.getDistance() > 0.5f) {
+                                        vm.panCamera(pan.x, pan.y)
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                } else {
+                                    val change = event.changes.firstOrNull { it.pressed }
+                                    if (change != null) {
+                                        val delta = change.position - change.previousPosition
+                                        val dist = delta.getDistance()
+                                        movedTotal += dist
+                                        if (movedTotal > 12f) {
+                                            vm.panCamera(delta.x, delta.y)
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                            }
+                            if (!pinchOccurred && movedTotal <= 12f) {
+                                val hitId = renderer.pickStationAtScreenTap(downPos.x, downPos.y)
+                                if (hitId != null) {
+                                    vm.walkDerrexToStation(hitId, renderer)
+                                }
                             }
                         }
-                    }
-                }
-                .pointerInput(sceneMode) {
-                    if (sceneMode == GameSceneMode.REPAIR_3D) {
+                    } else if (sceneMode == GameSceneMode.REPAIR_3D) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
                             vm.rotateWorkbenchOrbit(dragAmount.x * 0.35f, dragAmount.y * 0.25f)
@@ -177,12 +222,19 @@ fun NayrexGameRoot(
                 message = loadingMessage
             )
         } else if (sceneMode == GameSceneMode.MAIN_MENU) {
+            val nextEvt = state.events.firstOrNull { it.endDay >= state.day }
             MainMenuScreen(
                 isGuestLocalMode = isGuestLocalMode,
                 hasLocalSave = hasLocalSave,
                 localSaves = localSaves,
                 cloudSaves = cloudSaves,
                 settings = settings,
+                currentDay = state.day,
+                currentBalance = state.balance,
+                currentReputation = state.reputation,
+                currentLevel = state.companyLevelRank,
+                upcomingEventTitle = nextEvt?.title ?: "Promo Paket Internet",
+                upcomingEventSubtitle = nextEvt?.let { "Hari ke-${it.startDay} s/d ${it.endDay}" } ?: "Hari ke-2 s/d 4",
                 onNewGame = { slotId, diff, tut -> vm.startNewGame(slotId, diff, tut) },
                 onContinueLocal = { vm.continueLocalGame() },
                 onReplayTutorial = { vm.replayTutorialFromMenu() },
@@ -193,22 +245,43 @@ fun NayrexGameRoot(
                 onUpdateSettings = { updated -> vm.updateSettings(updated) }
             )
         } else {
-            // Active Game HUD: Distinct Nayrex ISP Blueprint & Fiber Command Theme
+            // Dynamic NPC comic speech bubbles + circular patience rings (hidden during modals/Secret Quest dialogue)
+            if (sceneMode == GameSceneMode.OFFICE_25D &&
+                activeModal == ActiveModal.NONE &&
+                dialogue == null &&
+                lastJobGrade == null &&
+                !state.showEndOfDayReport
+            ) {
+                NpcSpeechBubbleAndPatienceOverlay(
+                    npcAgents = npcAgents,
+                    projectedHeads = renderer.projectedNpcHeads
+                )
+            }
+
+            // Active Game HUD: Bright Navy/White/Cyan/Gold Command HUD
             if (sceneMode == GameSceneMode.OFFICE_25D || sceneMode == GameSceneMode.FIELD_3D) {
+                val hasCounterWaiter = npcAgents.any { it.state == NpcState.INTERACTING || it.state == NpcState.WAITING }
                 GameHudOverlay(
                     state = state,
                     sceneMode = sceneMode,
                     simSpeed = simSpeed,
                     npcCount = npcAgents.size,
+                    hasCounterWaiter = hasCounterWaiter,
                     onSetSimSpeed = { vm.setSimSpeed(it) },
                     onRotateCamera = { vm.rotateCamera() },
+                    onZoomIn = { vm.zoomCameraStep(0.18f) },
+                    onZoomOut = { vm.zoomCameraStep(-0.18f) },
+                    onResetCamera = { vm.resetCameraView() },
+                    onOpenPendingEvent = { vm.openPendingEventModal() },
                     onOpenPause = { vm.openModal(ActiveModal.PAUSE_MENU) },
                     onOpenBukuKas = { vm.openModal(ActiveModal.BUKU_KAS) },
                     onWalkStation = { stationId -> vm.walkDerrexToStation(stationId, renderer) },
                     onOpenPhone = { vm.openModal(ActiveModal.SMARTPHONE) },
                     onOpenUpgrade = { vm.openModal(ActiveModal.UPGRADE_BOARD) },
                     onSelectJob = { job ->
-                        if (job.type == JobType.SERVICE_REPAIR) {
+                        if (job.readyForPickup && job.status != JobStatus.COMPLETED) {
+                            vm.openModal(ActiveModal.CASHIER)
+                        } else if (job.type == JobType.SERVICE_REPAIR) {
                             vm.startOfficeBenchRepair(job)
                         } else {
                             vm.startFieldJob(job)
@@ -298,11 +371,34 @@ fun NayrexGameRoot(
                 )
                 ActiveModal.CASHIER -> CashierOverlay(
                     state = state,
+                    npcAgents = npcAgents,
+                    onServeCounterQueue = { vm.serveWaitingCounterCustomer() },
+                    onStartBargain = { npcId -> vm.startServiceNegotiationForCounterNpc(npcId) },
+                    onHandoverPickup = { jobId -> vm.handoverCompletedPickupJob(jobId) },
                     onPayOffline = { cid, method -> vm.processOfflineCashierPayment(cid, method) },
                     onVerifyTransfer = { txId -> vm.verifyTransferTransaction(txId) },
                     onOpenReceipt = { tx -> vm.openReceipt(tx) },
                     onClose = { vm.closeModal() }
                 )
+                ActiveModal.SERVICE_NEGOTIATION -> serviceNegotiation?.let { neg ->
+                    ServiceNegotiationModal(
+                        negotiation = neg,
+                        currentDay = state.day,
+                        onBargainAction = { act -> vm.bargainAction(act) },
+                        onSelectPickupMode = { mode, days -> vm.setNegotiationPickupMode(mode, days) },
+                        onToggleWarranty = { vm.toggleNegotiationWarranty(it) },
+                        onConfirm = { vm.confirmNegotiatedService() },
+                        onClose = { vm.dismissServiceNegotiation() }
+                    )
+                }
+                ActiveModal.EVENT_CHOICE -> state.eventPolicy.pendingEvent?.let { evt ->
+                    EventChoiceModal(
+                        event = evt,
+                        currentBalance = state.balance,
+                        onChoose = { cid -> vm.resolveBusinessEvent(cid) },
+                        onClose = { vm.closeModal() }
+                    )
+                }
                 ActiveModal.RECEIPT -> selectedReceipt?.let { tx ->
                     ReceiptModal(tx = tx, onDismiss = { vm.closeModal() })
                 }
@@ -358,6 +454,10 @@ fun NayrexGameRoot(
                         onDismiss = { vm.closeModal() }
                     )
                 }
+                ActiveModal.WEDDING_CUTSCENE -> WeddingCutsceneModal(
+                    state = state,
+                    onComplete = { vm.completeWeddingCutscene() }
+                )
                 ActiveModal.NONE -> Unit
             }
 
@@ -399,7 +499,11 @@ fun NayrexGameRoot(
 
             // Bottom-Center Voice Dialogue Bar
             dialogue?.let { entry ->
-                DialogueBarOverlay(dialogue = entry, onDismiss = { vm.dismissDialogue() })
+                DialogueBarOverlay(
+                    dialogue = entry,
+                    onSelectChoice = { vm.selectDialogueChoice(it) },
+                    onDismiss = { vm.dismissDialogue() }
+                )
             }
 
             // Center Toast Pill
@@ -458,8 +562,13 @@ private fun GameHudOverlay(
     sceneMode: GameSceneMode,
     simSpeed: Int,
     npcCount: Int,
+    hasCounterWaiter: Boolean,
     onSetSimSpeed: (Int) -> Unit,
     onRotateCamera: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onResetCamera: () -> Unit,
+    onOpenPendingEvent: () -> Unit,
     onOpenPause: () -> Unit,
     onOpenBukuKas: () -> Unit,
     onWalkStation: (String) -> Unit,
@@ -469,66 +578,59 @@ private fun GameHudOverlay(
     onEndDay: () -> Unit
 ) {
     val activeJobs = remember(state.jobs) { state.jobs.filter { it.status != JobStatus.COMPLETED } }
-    val cardBg = Color(0xEB141D2E)
-    val cardBorder = Color(0xFF2D4163)
+    val pendingEvent = state.eventPolicy.pendingEvent
+    val eventBadge = state.eventPolicy.activeEventBadge
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // TOP-LEFT: Midnight Blueprint ISP Telemetry Card + Speed Controls + Job Queue
+        // TOP-LEFT: Frosty White Day/Clock Card + Navy Speed & Camera Bar + Servisan Ticket Cards
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .widthIn(min = 216.dp, max = 246.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .widthIn(min = 210.dp, max = 238.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(
+            Surface(
+                color = Color(0xF0F4F8FF),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(cardBg)
-                    .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                    .border(1.5.dp, Color.White, RoundedCornerShape(14.dp))
             ) {
-                // Cyan fiber-optic top strip
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Brush.horizontalGradient(listOf(NayrexCyan, NayrexBlue, NayrexEmerald)))
-                )
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Default.Wifi, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(14.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Wifi, contentDescription = null, tint = NayrexBlue, modifier = Modifier.size(14.dp))
                             Text(
-                                text = "HARI ${state.day} • ${state.dayOfWeekLabel}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = NayrexTextPrimary,
+                                text = "Hari ${state.day} • ${state.dayOfWeekLabel.lowercase().replaceFirstChar { it.uppercase() }}",
+                                color = NayrexDeepNavy,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
                         Surface(
-                            color = if (state.overtimeActive) NayrexAmber else NayrexEmerald,
-                            shape = RoundedCornerShape(6.dp)
+                            color = if (state.overtimeActive) Color(0xFFF59E0B) else Color(0xFF16A34A),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = if (state.overtimeActive) "LEMBUR" else "ONLINE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.overtimeActive) NayrexOnAccent else Color.White,
+                                text = if (state.overtimeActive) "Lembur" else "Buka",
+                                color = Color.White,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -536,409 +638,481 @@ private fun GameHudOverlay(
                     ) {
                         Text(
                             text = state.timeFormatted,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = NayrexCyanBright,
+                            color = NayrexDeepNavy,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             val dayFrac = ((state.minuteOfDay - 8 * 60).toFloat() / (9f * 60f)).coerceIn(0f, 1f)
                             LinearProgressIndicator(
                                 progress = { dayFrac },
-                                color = NayrexCyanBright,
-                                trackColor = Color(0xFF23324D),
+                                color = NayrexBlue,
+                                trackColor = Color(0xFFCBD5E1),
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("08:00", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, fontSize = 9.sp)
-                                Text(state.weather.label, style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary, fontSize = 9.sp)
-                                Text("17:00", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, fontSize = 9.sp)
+                                Text(state.weather.label, color = NayrexOsInkMuted, fontSize = 9.sp, maxLines = 1)
+                                Text("08:00–17:00", color = NayrexOsInkMuted, fontSize = 9.sp)
                             }
                         }
                     }
                 }
             }
 
-            // Sleek ISP Simulation Speed Bar & Menu Trigger
+            // Navy Speed Controls + Camera + Menu Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(cardBg)
-                        .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NayrexDeepNavy.copy(alpha = 0.94f))
+                        .border(1.dp, NayrexCyanBright.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 3.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IspSpeedButton("||", simSpeed == 0, "speed_0") { onSetSimSpeed(0) }
-                    IspSpeedButton("1x", simSpeed == 1, "speed_1") { onSetSimSpeed(1) }
-                    IspSpeedButton("2x", simSpeed == 2, "speed_2") { onSetSimSpeed(2) }
-                    IspSpeedButton("3x", simSpeed == 3, "speed_3") { onSetSimSpeed(3) }
+                    HudSpeedButton("||", simSpeed == 0, false, "speed_0") { onSetSimSpeed(0) }
+                    HudSpeedButton("▶", simSpeed == 1, true, "speed_1") { onSetSimSpeed(1) }
+                    HudSpeedButton(">>", simSpeed >= 2, false, "speed_2") { onSetSimSpeed(if (simSpeed == 2) 3 else 2) }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(cardBg)
-                        .border(1.dp, NayrexCyan.copy(alpha = 0.65f), CircleShape)
-                        .clickable(onClick = onOpenPause)
-                        .testTag("hud_menu_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = "Jeda & Menu", tint = NayrexCyanBright, modifier = Modifier.size(18.dp))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(cardBg)
-                        .border(1.dp, NayrexCyanBright.copy(alpha = 0.72f), CircleShape)
-                        .clickable(onClick = onRotateCamera)
-                        .testTag("hud_rotate_camera_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.RotateRight, contentDescription = "Putar Kamera", tint = NayrexCyanBright, modifier = Modifier.size(19.dp))
-                }
+                HudMiniCircleButton(Icons.Default.Tune, "Menu & Pengaturan", "hud_menu_button", onOpenPause)
+                HudMiniCircleButton(Icons.Default.ZoomIn, "Perbesar Kamera", "hud_zoom_in_button", onZoomIn)
+                HudMiniCircleButton(Icons.Default.ZoomOut, "Perkecil Kamera", "hud_zoom_out_button", onZoomOut)
+                HudMiniCircleButton(Icons.Default.MyLocation, "Reset Kamera", "hud_reset_camera_button", onResetCamera)
+                HudMiniCircleButton(Icons.Default.RotateRight, "Putar Kamera", "hud_rotate_camera_button", onRotateCamera)
             }
 
-            // Left Sidebar: Active ISP Work Orders
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(NayrexCyanBright))
-                Text(
-                    text = "TIKET JARINGAN (${activeJobs.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = NayrexTextSecondary,
-                    fontWeight = FontWeight.Bold
-                )
+            // Blue "Servisan N" Header + White Ticket Cards
+            Surface(
+                color = Brush.horizontalGradient(listOf(NayrexHeaderBlueStart, NayrexBlue)).let { NayrexBlue },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(NayrexHeaderBlueStart, NayrexDeepNavy)), RoundedCornerShape(10.dp))
+                    .border(1.dp, NayrexCyanBright.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Default.Assignment, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Text("Servisan", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                    Surface(color = Color.White, shape = CircleShape) {
+                        Text(
+                            "${activeJobs.size}",
+                            color = NayrexDeepNavy,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
 
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.heightIn(max = 220.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.heightIn(max = 190.dp)
             ) {
                 itemsIndexed(activeJobs.take(4), key = { idx, job -> "${idx}_${job.id}" }) { _, job ->
                     val tech = state.employees.firstOrNull { it.id == job.assignedEmployeeId }
-                    val accent = when {
-                        tech != null -> NayrexEmerald
-                        job.type == JobType.SERVICE_REPAIR -> NayrexAmber
-                        else -> NayrexCyanBright
+                    val isReady = job.readyForPickup && job.status != JobStatus.COMPLETED
+                    val badgeBg = when {
+                        isReady -> Color(0xFFDCFCE7)
+                        job.pickupMode == ServicePickupMode.DITINGGAL -> Color(0xFFDBEAFE)
+                        job.isEmergencyOutage -> Color(0xFFFEE2E2)
+                        else -> Color(0xFFFEF3C7)
                     }
-                    Row(
+                    val badgeFg = when {
+                        isReady -> Color(0xFF15803D)
+                        job.pickupMode == ServicePickupMode.DITINGGAL -> NayrexBlue
+                        job.isEmergencyOutage -> Color(0xFFB91C1C)
+                        else -> Color(0xFFB45309)
+                    }
+                    val badgeLabel = when {
+                        isReady -> "SIAP DIAMBIL"
+                        tech != null -> "${tech.name.substringBefore(" ")} ${(job.progress * 100).toInt()}%"
+                        job.isEmergencyOutage -> "DARURAT"
+                        job.pickupMode == ServicePickupMode.DITINGGAL -> "DITINGGAL • H-${job.pickupScheduledDay}"
+                        else -> "DITUNGGU"
+                    }
+                    Surface(
+                        color = Color(0xF6FFFFFF),
+                        shape = RoundedCornerShape(11.dp),
+                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(cardBg)
-                            .border(1.dp, cardBorder, RoundedCornerShape(11.dp))
+                            .border(1.2.dp, if (isReady) Color(0xFF16A34A) else Color(0xFFBFDBFE), RoundedCornerShape(11.dp))
                             .clickable { onSelectJob(job) }
-                            .testTag("sidebar_job_${job.id}"),
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("sidebar_job_${job.id}")
                     ) {
-                        // Left Fiber Accent Stripe
-                        Box(modifier = Modifier.width(4.dp).height(52.dp).background(accent))
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp).weight(1f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(28.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(accent.copy(alpha = 0.16f)),
+                                    .background(badgeBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = if (job.type == JobType.SERVICE_REPAIR) Icons.Default.Handyman else Icons.Default.Router,
                                     contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(17.dp)
+                                    tint = badgeFg,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    job.customerName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = NayrexTextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                val badgeText = when {
-                                    tech != null -> "${tech.name.substringBefore(" ")} ${(job.progress * 100).toInt()}%"
-                                    job.isEmergencyOutage -> "DARURAT OUTAGE • ${job.zone.displayName}"
-                                    job.type == JobType.SERVICE_REPAIR -> "Servis: ${job.deviceCondition.label}"
-                                    else -> "Pasang: ${job.locationType.label}"
+                                Text(job.customerName, color = NayrexDeepNavy, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
+                                    Text(badgeLabel, color = badgeFg, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
                                 }
-                                Text(badgeText, style = MaterialTheme.typography.labelSmall, color = if (job.isEmergencyOutage) NayrexCrimson else accent, fontSize = 10.sp, maxLines = 1)
                             }
-                            Text(
-                                formatRupiah(job.rewardFee),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NayrexTextSecondary,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text(formatRupiah(job.effectiveFee), color = Color(0xFF15803D), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
             }
         }
 
-        // TOP-CENTER: Compact ISP Telemetry, Weather & Emergency Outage Pills
+        // TOP-CENTER: Dynamic Event Badges, Pending Event CTA & Weather/Outage Alerts
         Row(
             modifier = Modifier.align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            IspPill("OLT: ${state.usedBandwidthMbps}/${state.bandwidthCapacityMbps} Mbps")
+            if (pendingEvent != null) {
+                Surface(
+                    color = NayrexCtaGoldMid,
+                    shape = RoundedCornerShape(12.dp),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .border(1.5.dp, Color(0xFFFFF3B0), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenPendingEvent)
+                        .testTag("hud_pending_event_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = NayrexCtaGoldInk, modifier = Modifier.size(15.dp))
+                        Text("EVENT: ${pendingEvent.kind.tagLabel}", color = NayrexCtaGoldInk, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+            if (eventBadge.isNotBlank()) {
+                HudNavyBadgePill(Icons.Default.Campaign, eventBadge, NayrexCyanBright)
+            }
             val speedPenaltyPct = ((1f - state.weather.movementMultiplier) * 100).toInt()
             if (speedPenaltyPct > 0) {
-                IspPill(
-                    text = "${state.weather.label} • Kerja -$speedPenaltyPct%",
-                    accentColor = if (state.weather == WeatherType.STORM) NayrexAmber else NayrexCyanBright
-                )
+                HudNavyBadgePill(Icons.Default.Thunderstorm, "${state.weather.label} (-$speedPenaltyPct%)", Color(0xFFFACC15))
             }
             state.activeOutageZone?.let { outage ->
-                IspPill(
-                    text = "OUTAGE: ${outage.displayName}",
-                    accentColor = NayrexCrimson
-                )
+                HudNavyBadgePill(Icons.Default.Warning, "OUTAGE: ${outage.displayName}", Color(0xFFF87171))
             }
             if (sceneMode == GameSceneMode.OFFICE_25D && npcCount > 0) {
-                IspPill("Tamu Bengkel: $npcCount")
-            }
-            if (state.loan.active) {
-                IspPill("Cicilan ${formatRupiah(state.loan.dailyInstallment)} (${state.loan.daysRemaining}h)")
-            }
-            val nextEvent = state.events.firstOrNull { it.endDay >= state.day }
-            if (nextEvent != null) {
-                val daysLeft = (nextEvent.startDay - state.day).coerceAtLeast(0)
-                IspPill(if (daysLeft == 0) "${nextEvent.title} (Aktif)" else "Event: ${nextEvent.title} (${daysLeft}h)")
+                HudNavyBadgePill(Icons.Default.People, "Tamu: $npcCount", Color.White)
             }
         }
 
-        // TOP-RIGHT: Blueprint Financial Balance & ISP Rank Card
+        // TOP-RIGHT: Navy Capsule Pills (Saldo + '+', Reputasi bar, Level gold bar)
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .widthIn(min = 216.dp, max = 252.dp)
-                .shadow(8.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
-                .background(cardBg)
-                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
-                .clickable(onClick = onOpenBukuKas)
-                .testTag("hud_balance_card")
+                .widthIn(min = 198.dp, max = 236.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalAlignment = Alignment.End
         ) {
-            Box(
+            // Balance Pill
+            Surface(
+                color = NayrexDeepNavy.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(22.dp),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Brush.horizontalGradient(listOf(NayrexEmerald, NayrexCyan)))
-            )
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    .border(1.5.dp, NayrexCyanBright.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenBukuKas)
+                    .testTag("hud_balance_card")
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        color = NayrexEmerald.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            "KAS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NayrexEmerald,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = NayrexStarAmber, modifier = Modifier.size(20.dp))
                     Text(
                         text = formatRupiah(state.balance),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = NayrexEmerald,
-                        fontWeight = FontWeight.ExtraBold
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
                     )
-                }
-                Spacer(Modifier.height(3.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val litStars = ((state.reputation / 20f).toInt()).coerceIn(1, 5)
-                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                        for (s in 1..5) {
-                            Icon(
-                                Icons.Default.Star,
-                                contentDescription = null,
-                                tint = if (s <= litStars) NayrexStarAmber else Color(0xFF334155),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                    Text("${state.reputationTierLabel} • ${state.activeCustomersCount} Plg", style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Brush.linearGradient(listOf(NayrexCyan, NayrexBlue))),
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(NayrexCyanBright),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("${state.companyLevelRank}", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        Icon(Icons.Default.Add, contentDescription = "Buka Buku Kas", tint = NayrexDeepNavy, modifier = Modifier.size(15.dp))
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(state.officeLevel.title, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
-                        val xpFrac = ((state.companyXp % 500) / 500f).coerceIn(0.15f, 1f)
-                        LinearProgressIndicator(
-                            progress = { xpFrac },
-                            color = NayrexCyanBright,
-                            trackColor = Color(0xFF23324D),
-                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
-                        )
+                }
+            }
+
+            // Reputasi Capsule Pill
+            Surface(
+                color = NayrexDeepNavy.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0x664DA3FF), RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Star, contentDescription = null, tint = NayrexStarAmber, modifier = Modifier.size(13.dp))
+                            Text("Reputasi", color = Color(0xFFDBEAFE), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("${state.reputation}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                     }
+                    LinearProgressIndicator(
+                        progress = { (state.reputation / 100f).coerceIn(0f, 1f) },
+                        color = Color(0xFF38BDF8),
+                        trackColor = Color(0xFF1E3A5F),
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                    )
+                }
+            }
+
+            // Level Capsule Pill with Gold Progress Bar
+            Surface(
+                color = NayrexDeepNavy.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0x66FBBF24), RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Level ${state.companyLevelRank} • ${state.officeLevel.title}", color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Text("${state.activeCustomersCount} Plg", color = Color(0xFFBFDBFE), fontSize = 9.sp)
+                    }
+                    val xpFrac = ((state.companyXp % 500) / 500f).coerceIn(0.12f, 1f)
+                    LinearProgressIndicator(
+                        progress = { xpFrac },
+                        color = NayrexCtaGoldMid,
+                        trackColor = Color(0xFF1E3A5F),
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                    )
                 }
             }
         }
 
-        // BOTTOM-LEFT: ISP Telemetry Tip Strip
-        Row(
+        // BOTTOM-LEFT: Dark Navy Tips Pill
+        Surface(
+            color = NayrexDeepNavy.copy(alpha = 0.92f),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .widthIn(max = 460.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(cardBg)
-                .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .widthIn(max = 360.dp)
+                .border(1.dp, NayrexCyanBright.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
         ) {
-            Icon(Icons.Default.Bolt, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(14.dp))
-            val tipText = when {
-                sceneMode == GameSceneMode.FIELD_3D -> "Tap rumah pelanggan bercahaya untuk pemasangan, atau tap Van untuk kembali."
-                state.inventory.routers <= 1 || state.inventory.fiberCables <= 1 -> "Stok menipis! Pesan router & kabel di Nayrex OS sebelum mulai servis."
-                else -> "Tap meja/objek di kantor 2.5D atau modul perintah di kanan — Derrex berjalan otomatis."
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Default.Lightbulb, contentDescription = null, tint = NayrexStarAmber, modifier = Modifier.size(14.dp))
+                val tipText = when {
+                    sceneMode == GameSceneMode.FIELD_3D -> "Tap rumah pelanggan untuk pemasangan, atau Van untuk kembali."
+                    state.inventory.routers <= 1 -> "Tips: Stok router menipis! Pesan di Nayrex OS."
+                    else -> "Tips: Geser layar untuk pan kamera, cubit untuk zoom!"
+                }
+                Text(tipText, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             }
-            Text(tipText, color = NayrexTextPrimary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
 
-        // BOTTOM-RIGHT: Custom Nayrex ISP Command Dock (Rounded Squircle Tech Tiles in a Fiber Tray!)
+        // BOTTOM-RIGHT: Chunky Glossy Navy Action Buttons matching mockup
         Row(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .shadow(10.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xE8111929))
-                .border(1.dp, NayrexCyan.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .align(Alignment.BottomEnd),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Bottom
         ) {
             if (sceneMode == GameSceneMode.FIELD_3D) {
-                IspCommandButton(Icons.Default.Home, "Rumah Klien", NayrexEmerald, "hud_field_house") {
+                ChunkyActionTile(Icons.Default.Home, "Rumah Klien", Color(0xFF22C55E), "hud_field_house") {
                     onWalkStation("field:customer_house")
                 }
-                IspCommandButton(Icons.Default.Smartphone, "Rexme", NayrexBlue, "hud_phone_button", onOpenPhone)
-                IspCommandButton(Icons.AutoMirrored.Filled.ExitToApp, "Ke Kantor", NayrexCyanBright, "hud_field_return") {
+                ChunkyActionTile(Icons.Default.Smartphone, "Rexme", NayrexCyanBright, "hud_phone_button", onClick = onOpenPhone)
+                ChunkyActionTile(Icons.AutoMirrored.Filled.ExitToApp, "Ke Kantor", NayrexCtaGoldMid, "hud_field_return") {
                     onWalkStation("field:return_office")
                 }
             } else {
-                IspCommandButton(Icons.Default.PointOfSale, "Kasir", NayrexEmerald, "hud_cashier_button") {
+                ChunkyActionTile(
+                    icon = Icons.Default.PointOfSale,
+                    label = "Kasir",
+                    accent = Color(0xFF22C55E),
+                    testTag = "hud_cashier_button",
+                    hasAlertBadge = hasCounterWaiter
+                ) {
                     onWalkStation("furn:${FurnitureType.CASHIER_COUNTER.name}")
                 }
-                IspCommandButton(Icons.Default.Handyman, "Meja Servis", NayrexCyanBright, "hud_bench_button") {
+                ChunkyActionTile(Icons.Default.Handyman, "Meja Kerja", NayrexCyanBright, "hud_bench_button") {
                     onWalkStation("furn:${FurnitureType.REPAIR_BENCH.name}")
                 }
-                IspCommandButton(Icons.Default.Dns, "Nayrex OS", NayrexBlue, "hud_pc_button") {
+                ChunkyActionTile(Icons.Default.Dns, "Nayrex OS", Color(0xFF60A5FA), "hud_pc_button") {
                     onWalkStation("furn:${FurnitureType.PC_DESK.name}")
                 }
-                IspCommandButton(Icons.Default.PhoneAndroid, "Rexme", Color(0xFF14B8A6), "hud_phone_button", onOpenPhone)
-                IspCommandButton(Icons.Default.DomainAdd, "Upgrade NOC", NayrexCyanBright, "hud_upgrade_button", onOpenUpgrade)
-                IspCommandButton(
+                ChunkyActionTile(Icons.Default.PhoneAndroid, "Rexme", Color(0xFF2DD4BF), "hud_phone_button", onClick = onOpenPhone)
+                ChunkyActionTile(Icons.Default.Storefront, "Upgrade", NayrexCtaGoldMid, "hud_upgrade_button", onClick = onOpenUpgrade)
+                ChunkyActionTile(
                     Icons.Default.PowerSettingsNew,
-                    "Tutup Shift",
-                    if (state.minuteOfDay >= 16 * 60) NayrexCyanBright else Color(0xFF94A3B8),
+                    "Tutup Toko",
+                    if (state.minuteOfDay >= 16 * 60) NayrexCtaGoldMid else Color(0xFFCBD5E1),
                     "hud_close_office_button",
-                    onEndDay
+                    onClick = onEndDay
                 )
+            }
+        }
+
+        if (sceneMode == GameSceneMode.OFFICE_25D && state.nanayQuest.isNanayInOffice) {
+            Button(
+                onClick = { onWalkStation("nanay:meet") },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDB2777), contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("hud_meet_nanay_button")
+            ) {
+                Icon(Icons.Default.Face3, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Temui Nanay", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
 }
 
 @Composable
-private fun IspSpeedButton(label: String, active: Boolean, tag: String, onClick: () -> Unit) {
-    Surface(
-        color = if (active) NayrexCyanBright else Color.Transparent,
-        shape = RoundedCornerShape(7.dp),
+private fun HudSpeedButton(label: String, active: Boolean, isGoldPlay: Boolean, tag: String, onClick: () -> Unit) {
+    val bg = when {
+        active && isGoldPlay -> Brush.verticalGradient(listOf(NayrexCtaGoldTop, NayrexCtaGoldBot))
+        active -> Brush.verticalGradient(listOf(NayrexCyanBright, NayrexBlue))
+        else -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+    }
+    Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .height(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
             .clickable(onClick = onClick)
             .testTag(tag)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (active) Color(0xFF061322) else NayrexTextSecondary,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+            fontSize = 11.sp,
+            color = if (active && isGoldPlay) NayrexCtaGoldInk else if (active) Color.White else Color(0xFFCBD5E1),
+            fontWeight = FontWeight.ExtraBold
         )
     }
 }
 
 @Composable
-private fun IspPill(text: String, accentColor: Color = NayrexCyanBright) {
-    Surface(
-        color = Color(0xE6141D2E),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+private fun HudMiniCircleButton(
+    icon: ImageVector,
+    description: String,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(NayrexDeepNavy.copy(alpha = 0.94f))
+            .border(1.dp, NayrexCyanBright.copy(alpha = 0.65f), CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = accentColor,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-        )
+        Icon(icon, contentDescription = description, tint = NayrexCyanBright, modifier = Modifier.size(16.dp))
     }
 }
 
 @Composable
-private fun IspCommandButton(
+private fun HudNavyBadgePill(icon: ImageVector, text: String, tint: Color) {
+    Surface(
+        color = NayrexDeepNavy.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.border(1.dp, tint.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+            Text(text, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ChunkyActionTile(
     icon: ImageVector,
     label: String,
     accent: Color,
     testTag: String,
+    hasAlertBadge: Boolean = false,
     onClick: () -> Unit
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .minimumInteractiveComponentSize()
+            .width(62.dp)
+            .height(58.dp)
+            .shadow(6.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF173D77), NayrexDeepNavy)))
+            .border(
+                width = if (hasAlertBadge) 2.dp else 1.4.dp,
+                color = if (hasAlertBadge) NayrexCtaGoldMid else NayrexCyanBright.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(14.dp)
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 2.dp)
             .testTag(testTag)
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(accent.copy(alpha = 0.16f))
-                .border(1.2.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(22.dp))
+            Text(label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         }
-        Spacer(Modifier.height(3.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary, fontSize = 10.sp, maxLines = 1)
+        if (hasAlertBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(NayrexCtaGoldMid),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("!", color = NayrexCtaGoldInk, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
     }
 }
 

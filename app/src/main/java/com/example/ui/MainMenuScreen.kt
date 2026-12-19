@@ -57,82 +57,65 @@ fun StartupLoadingScreen(
     message: String
 ) {
     val infinite = rememberInfiniteTransition(label = "loading_pulse")
-    val ringAlpha by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "ring_alpha"
+    val glowAlpha by infinite.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse),
+        label = "glow_alpha"
     )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B111C))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFF102A56), Color(0xFF07142B), Color(0xFF030A18))
+                )
+            )
             .safeDrawingPadding()
             .padding(24.dp)
     ) {
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(116.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF152033))
-                    .border(3.dp, NayrexCyanBright.copy(alpha = ringAlpha), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.nayrex_logo_transparent),
-                    contentDescription = "Logo Nayrex Network",
-                    modifier = Modifier.size(86.dp),
-                    contentScale = ContentScale.Fit
-                )
-            }
-
-            Text(
-                text = "NAYREX NETWORK",
-                style = MaterialTheme.typography.displayLarge,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.8.sp
-            )
+            NayrexShimmerEmblem(size = 128.dp, showGlowRing = true)
 
             Box(
                 modifier = Modifier
-                    .width(280.dp)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF1E2B42))
+                    .width(300.dp)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF102341))
+                    .border(1.dp, NayrexCyanBright.copy(alpha = glowAlpha * 0.7f), RoundedCornerShape(6.dp))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(progress.coerceIn(0.05f, 1f))
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Brush.horizontalGradient(listOf(NayrexCyanBright, NayrexBlue, NayrexEmerald)))
+                        .fillMaxWidth(progress.coerceIn(0.06f, 1f))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Brush.horizontalGradient(listOf(NayrexBlue, NayrexCyanBright, Color(0xFFE0F2FE))))
                 )
             }
 
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = NayrexTextSecondary,
-                fontWeight = FontWeight.SemiBold
+                color = Color.White,
+                fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Sebentar ya. Saat pertama dibuka sedang menyiapkan aset & ruang 3D.",
+                text = "Menyiapkan kantor 3D, aset, dan simulasi jaringan...",
                 style = MaterialTheme.typography.labelSmall,
-                color = NayrexTextMuted
+                color = Color(0xFF93C5FD)
             )
         }
 
         Text(
             text = "${Build.MODEL} • Android ${Build.VERSION.RELEASE} • OpenGL ES 2.0",
             style = MaterialTheme.typography.labelSmall,
-            color = NayrexTextMuted.copy(alpha = 0.65f),
+            color = Color(0xFF64748B),
             modifier = Modifier.align(Alignment.BottomStart)
         )
     }
@@ -145,6 +128,12 @@ fun MainMenuScreen(
     localSaves: List<LocalSaveSlot>,
     cloudSaves: CloudUiState,
     settings: UserSettings,
+    currentDay: Int = 1,
+    currentBalance: Long = 10_000_000L,
+    currentReputation: Int = 55,
+    currentLevel: Int = 1,
+    upcomingEventTitle: String = "Promo Paket Internet",
+    upcomingEventSubtitle: String = "Hari ke-2 s/d 4",
     onNewGame: (slotId: String, difficultyLabel: String, startTutorial: Boolean) -> Unit,
     onContinueLocal: () -> Unit,
     onReplayTutorial: () -> Unit,
@@ -167,6 +156,9 @@ fun MainMenuScreen(
     var signInError by remember { mutableStateOf<String?>(null) }
 
     val latestLocal = remember(localSaves) { localSaves.firstOrNull() }
+    val displayDay = latestLocal?.day ?: currentDay
+    val displayBal = latestLocal?.balance ?: currentBalance
+    val displayLevel = latestLocal?.officeLevel ?: currentLevel
 
     Box(
         modifier = Modifier
@@ -174,224 +166,231 @@ fun MainMenuScreen(
             .background(
                 Brush.horizontalGradient(
                     colors = listOf(
-                        Color(0xE4141A24),
-                        Color(0x88141A24),
-                        Color(0x18141A24)
+                        Color(0xDD061329),
+                        Color(0x960A1E3D),
+                        Color(0x280B1D3A)
                     )
                 )
             )
             .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 14.dp)
+            .padding(horizontal = 22.dp, vertical = 12.dp)
     ) {
-        // LEFT COLUMN: Emblem, Ribbon & Menu Buttons
+        // LEFT COLUMN: Official Shimmering Title Lockup + Gold Lanjutkan + White Pill Menu Stack
         Column(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .widthIn(min = 250.dp, max = 340.dp)
+                .widthIn(min = 250.dp, max = 328.dp)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(horizontalAlignment = Alignment.Start) {
-                Image(
-                    painter = painterResource(id = R.drawable.nayrex_logo_transparent),
-                    contentDescription = "Logo Nayrex Network Simulator",
-                    modifier = Modifier
-                        .height(74.dp)
-                        .fillMaxWidth(0.92f),
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.CenterStart
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Surface(
-                    color = NayrexCyanBright,
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = "ISP & NETWORK SIMULATOR",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = NayrexOnAccent,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
-                }
-            }
+            NayrexPremiumTitleLockup(modifier = Modifier.padding(top = 2.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(vertical = 4.dp)
+            ) {
                 if (hasLocalSave) {
-                    val sub = latestLocal?.let {
-                        "Hari ${it.day} • ${formatRupiah(it.balance)} • ${it.activeCustomers} Plg"
-                    } ?: "Lanjutkan progres terakhir"
-                    IspMenuButton(
-                        title = "Lanjutkan Operasi",
+                    val sub = "Hari $displayDay • ${formatRupiah(displayBal)} • Level $displayLevel"
+                    NayrexGoldButton(
+                        text = "Lanjutkan",
                         subtitle = sub,
-                        icon = Icons.Default.PlayArrow,
-                        highlighted = true,
+                        leadingIcon = Icons.Default.PlayArrow,
                         testTag = "menu_continue_button",
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
                         onClick = onContinueLocal
                     )
+                } else {
+                    NayrexGoldButton(
+                        text = "Mulai Baru",
+                        subtitle = "Bangun bisnis Nayrex Network",
+                        leadingIcon = Icons.Default.PlayArrow,
+                        testTag = "menu_new_game_button",
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        onClick = { showNewGameSlots = true }
+                    )
                 }
-                IspMenuButton(
-                    title = "Perusahaan Baru",
-                    icon = Icons.Default.AddBusiness,
-                    highlighted = !hasLocalSave,
-                    testTag = "menu_new_game_button",
-                    onClick = { showNewGameSlots = true }
-                )
-                IspMenuButton(
-                    title = "Muat Permainan",
-                    icon = Icons.Default.Save,
-                    testTag = "menu_cloud_button",
-                    onClick = { showSavesDialog = true }
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    IspMenuButton(
+
+                if (hasLocalSave) {
+                    WhitePillMenuButton(
+                        title = "Mulai Baru",
+                        icon = Icons.Default.Storefront,
+                        trailingIcon = Icons.Default.Star,
+                        testTag = "menu_new_game_button",
+                        onClick = { showNewGameSlots = true }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    WhitePillMenuButton(
+                        title = "Muat",
+                        icon = Icons.Default.Save,
+                        testTag = "menu_cloud_button",
+                        modifier = Modifier.weight(1f),
+                        onClick = { showSavesDialog = true }
+                    )
+                    WhitePillMenuButton(
                         title = "Tutorial",
                         icon = Icons.Default.School,
-                        modifier = Modifier.weight(1f),
                         testTag = "menu_tutorial_button",
+                        modifier = Modifier.weight(1f),
                         onClick = onReplayTutorial
                     )
-                    IspMenuButton(
-                        title = "Cara Main",
-                        icon = Icons.Default.HelpOutline,
-                        modifier = Modifier.weight(1f),
-                        testTag = "menu_howto_button",
-                        onClick = { showHowToPlay = true }
-                    )
                 }
-                IspMenuButton(
+
+                WhitePillMenuButton(
+                    title = "Cara Bermain",
+                    icon = Icons.Default.EmojiEvents,
+                    trailingIcon = Icons.Default.Info,
+                    testTag = "menu_howto_button",
+                    onClick = { showHowToPlay = true }
+                )
+                WhitePillMenuButton(
                     title = "Pengaturan",
                     icon = Icons.Default.Settings,
+                    trailingIcon = Icons.Default.Tune,
                     testTag = "menu_settings_button",
                     onClick = { showSettings = true }
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    IspMenuButton(
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    WhitePillMenuButton(
                         title = "Kredit",
-                        icon = Icons.Default.Badge,
-                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.CreditCard,
+                        trailingIcon = Icons.Default.Favorite,
                         testTag = "menu_credits_button",
+                        modifier = Modifier.weight(1f),
                         onClick = { showCredits = true }
                     )
-                    IspMenuButton(
+                    WhitePillMenuButton(
                         title = "Keluar",
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
-                        modifier = Modifier.weight(1f),
                         testTag = "menu_exit_button",
+                        modifier = Modifier.weight(1f),
                         onClick = { context.findActivity()?.finish() }
                     )
                 }
             }
+
+            Text(
+                text = "v2.0.0",
+                color = Color(0xFF93C5FD),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
-        // TOP-RIGHT STACK: Developer + Local Storage & Google Backup
+        // TOP-RIGHT STACK: Translucent Navy Stat Chips matching mockup + Account Pill
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .widthIn(min = 240.dp, max = 310.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .widthIn(min = 185.dp, max = 235.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.End
         ) {
-            SlateBadgeCard(
-                icon = Icons.Default.Hub,
-                iconTint = NayrexCyanBright,
-                overline = "DEVELOPER • PERUSAHAAN",
-                title = "DerreX • Nayrex Network"
-            )
+            MenuStatChip(Icons.Default.CalendarToday, NayrexCyanBright, "Hari Ini", "$displayDay")
+            MenuStatChip(Icons.Default.MonetizationOn, NayrexStarAmber, "Saldo", formatRupiah(displayBal))
+            MenuStatChip(Icons.Default.Star, NayrexStarAmber, "Reputasi", "$currentReputation%")
+            MenuStatChip(Icons.Default.BarChart, Color.White, "Level", "$displayLevel")
 
             if (isGuestLocalMode) {
-                SlateBadgeCard(
-                    icon = Icons.Default.Storage,
-                    iconTint = NayrexAmber,
-                    overline = "TANPA LOGIN • LOCAL STORAGE",
-                    title = "Data hilang bila game dihapus",
-                    onClick = { showLocalWarningDialog = true }
-                )
+                Surface(
+                    color = Color(0xD80A1931),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, NayrexAmber.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .clickable { showLocalWarningDialog = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Storage, contentDescription = null, tint = NayrexAmber, modifier = Modifier.size(14.dp))
+                        Text("Mode Lokal (Info)", color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 GoogleSignInButton(
                     onAuthSuccess = { signInError = null },
                     onAuthError = { msg -> signInError = msg },
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    modifier = Modifier.fillMaxWidth().height(38.dp)
                 )
                 signInError?.let { err ->
                     Text(err, style = MaterialTheme.typography.labelSmall, color = NayrexCrimson)
                 }
             } else {
                 val email = Firebase.auth.currentUser?.email ?: "Akun Google"
-                SlateBadgeCard(
-                    icon = Icons.Default.CloudDone,
-                    iconTint = NayrexEmerald,
-                    overline = "TERSIMPAN CLOUD GOOGLE",
-                    title = email,
-                    trailingAction = {
+                Surface(
+                    color = Color(0xD80A1931),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, NayrexEmerald.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.CloudDone, contentDescription = null, tint = NayrexEmerald, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(email, color = Color.White, fontSize = 10.sp, maxLines = 1, modifier = Modifier.weight(1f))
                         TextButton(
                             onClick = { signOut(credentialManager, scope) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                             modifier = Modifier.testTag("sign_out_button")
                         ) {
-                            Text("Keluar", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall)
+                            Text("Keluar", color = NayrexCyanBright, fontSize = 10.sp)
                         }
                     }
-                )
+                }
             }
         }
 
-        // BOTTOM-RIGHT: ISP Network Tips Card + Version Footer
+        // BOTTOM-RIGHT: Frosty "Event Mendatang!" Card + Brand Tagline Footer
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .widthIn(min = 250.dp, max = 330.dp),
+                .widthIn(min = 240.dp, max = 300.dp),
             horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Column(
+            Surface(
+                color = Color(0xEBF2F7FF),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xEB141D2E))
-                    .border(1.dp, NayrexCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .border(2.dp, Brush.horizontalGradient(listOf(NayrexCtaGoldMid, NayrexCyanBright)), RoundedCornerShape(16.dp))
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Bolt,
-                        contentDescription = null,
-                        tint = NayrexCyanBright,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "TIPS JARINGAN ISP",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = NayrexCyanBright,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp
-                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Star, contentDescription = null, tint = NayrexCtaGoldMid, modifier = Modifier.size(16.dp))
+                            Text("Event Mendatang!", color = NayrexDeepNavy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Text(upcomingEventTitle, color = NayrexOsInk, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(upcomingEventSubtitle, color = NayrexOsInkMuted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Brush.verticalGradient(listOf(NayrexHeaderBlueStart, NayrexBlue))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (isGuestLocalMode) {
-                        "Pemain baru disarankan ikut Tutorial 8 langkah! Save otomatis ke Local Storage — hapus game akan menghapus save."
-                    } else {
-                        "Tap objek kantor 2.5D agar Derrex berjalan otomatis, lalu gunakan Upgrade NOC untuk pratinjau 3D."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NayrexTextPrimary
-                )
             }
 
             Text(
-                text = "Nayrex Network Simulator • v2.0 • Developer: DerreX",
-                style = MaterialTheme.typography.labelSmall,
-                color = NayrexTextMuted
+                text = "Nayrex Network — Maju Bersama, Terhubung Selamanya",
+                color = Color(0xFFDBEAFE),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -658,78 +657,65 @@ private fun NewGameSlotPickerDialog(
 }
 
 @Composable
-private fun IspMenuButton(
+private fun WhitePillMenuButton(
     title: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    highlighted: Boolean = false,
+    trailingIcon: ImageVector? = null,
     testTag: String,
     onClick: () -> Unit
 ) {
-    val bg = if (highlighted) {
-        Brush.horizontalGradient(listOf(NayrexCyan, NayrexBlue))
-    } else {
-        Brush.horizontalGradient(listOf(Color(0xEB151E30), Color(0xD81D2940)))
-    }
+    val shape = RoundedCornerShape(13.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(
-                1.dp,
-                if (highlighted) NayrexCyanBright else Color(0xFF33476A),
-                RoundedCornerShape(12.dp)
-            )
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 42.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7EFFA))))
+            .border(1.5.dp, Color(0xFFFFFFFF), shape)
             .clickable(onClick = onClick)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
+            .testTag(testTag)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(if (subtitle != null) 52.dp else 42.dp)
-                .background(if (highlighted) NayrexCyanBright else NayrexBlue)
+        Icon(icon, contentDescription = null, tint = NayrexDeepNavy, modifier = Modifier.size(19.dp))
+        Text(
+            text = title,
+            color = NayrexDeepNavy,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
         )
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp, vertical = if (subtitle != null) 7.dp else 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (highlighted) Color.White else NayrexTextPrimary,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (highlighted) Color(0xFFE0F2FE) else NayrexTextMuted,
-                        maxLines = 1
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (highlighted) Color.White.copy(alpha = 0.2f) else NayrexCyan.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = if (highlighted) Color.White else NayrexCyanBright,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
+        if (trailingIcon != null) {
+            Icon(trailingIcon, contentDescription = null, tint = NayrexDeepNavy.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+@Composable
+private fun MenuStatChip(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xD80A1D3B))
+            .border(1.dp, Color(0x664DA3FF), RoundedCornerShape(12.dp))
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        Column {
+            Text(label, color = Color(0xFFBFDBFE), fontSize = 9.sp, fontWeight = FontWeight.Medium)
+            Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         }
     }
 }

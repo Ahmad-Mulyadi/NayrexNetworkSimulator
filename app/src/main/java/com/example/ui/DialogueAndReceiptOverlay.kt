@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,8 +49,18 @@ import com.example.viewmodel.GameViewModel
 @Composable
 fun DialogueBarOverlay(
     dialogue: DialogueEntry,
+    onSelectChoice: (DialogueChoice) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val isNanay = dialogue.portraitKey == "nanay" || dialogue.speakerName.contains("Nanay", ignoreCase = true)
+    val isKasir = dialogue.portraitKey == "kasir"
+    val borderAccent = when {
+        isNanay -> Color(0xFFF472B6)
+        isKasir -> NayrexEmerald
+        else -> NayrexCyanBright
+    }
+    val hasChoices = dialogue.choices.isNotEmpty()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -59,66 +70,233 @@ fun DialogueBarOverlay(
         StickyPaperCard(
             tapeAtTopLeft = true,
             modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .widthIn(max = 760.dp)
-                .clickable { onDismiss() }
+                .fillMaxWidth(0.80f)
+                .widthIn(max = 780.dp)
+                .then(if (!hasChoices) Modifier.clickable { onDismiss() } else Modifier)
                 .testTag("dialogue_box")
         ) {
-            Row(
+            Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(NayrexNavyElevated)
-                        .border(2.dp, NayrexCyanBright, CircleShape),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = if (dialogue.isPhoneCall) Icons.Default.PhoneInTalk else Icons.Default.RecordVoiceOver,
-                        contentDescription = dialogue.speakerName,
-                        tint = NayrexCyanBright,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(if (isNanay) Color(0xFF3A1D32) else NayrexNavyElevated)
+                            .border(2.dp, borderAccent, CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            dialogue.speakerName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NayrexTextPrimary,
-                            fontWeight = FontWeight.ExtraBold
+                        Icon(
+                            imageVector = when {
+                                dialogue.isPhoneCall -> Icons.Default.PhoneInTalk
+                                isNanay -> Icons.Default.Face3
+                                isKasir -> Icons.Default.SupportAgent
+                                else -> Icons.Default.RecordVoiceOver
+                            },
+                            contentDescription = dialogue.speakerName,
+                            tint = borderAccent,
+                            modifier = Modifier.size(28.dp)
                         )
-                        Surface(
-                            color = NayrexNavyElevated,
-                            shape = RoundedCornerShape(6.dp)
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "${dialogue.speakerRole} • ${dialogue.emotion}",
+                                dialogue.speakerName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NayrexTextPrimary,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Surface(
+                                color = NayrexNavyElevated,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "${dialogue.speakerRole} • ${dialogue.emotion}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = borderAccent,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(dialogue.text, style = MaterialTheme.typography.bodyLarge, color = NayrexTextSecondary)
+                    }
+
+                    if (!hasChoices) {
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(containerColor = borderAccent, contentColor = NayrexOnAccent),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("dialogue_next_button")
+                        ) {
+                            Text("Lanjut", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (hasChoices) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dialogue.choices.forEach { choice ->
+                            OutlinedButton(
+                                onClick = { onSelectChoice(choice) },
+                                border = androidx.compose.foundation.BorderStroke(1.2.dp, borderAccent.copy(alpha = 0.75f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("dialogue_choice_${choice.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, tint = borderAccent, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        choice.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = NayrexTextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WeddingCutsceneModal(
+    state: GameState,
+    onComplete: () -> Unit
+) {
+    val q = state.nanayQuest
+    val venue = q.weddingVenue.ifBlank { "Taman Kota Nayrex" }
+    val invites = if (q.weddingInvitesSent.isNotEmpty()) q.weddingInvitesSent else listOf("Keluarga", "Tim Nayrex")
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xD4100C18))
+            .safeDrawingPadding()
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        StickyPaperCard(
+            tapeAtTopCenter = true,
+            modifier = Modifier
+                .widthIn(min = 380.dp, max = 660.dp)
+                .testTag("wedding_cutscene_modal")
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.Favorite, contentDescription = "Pernikahan", tint = Color(0xFFF472B6), modifier = Modifier.size(34.dp))
+                Text(
+                    "PERNIKAHAN DERREX & NANAY",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color(0xFFFDE68A),
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "$venue • Hari ke-${state.day}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFFF9A8D4),
+                    fontWeight = FontWeight.Bold
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF15315A))
+                                .border(2.5.dp, NayrexCyanBright, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = "Derrex", tint = NayrexCyanBright, modifier = Modifier.size(34.dp))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Derrex", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Mempelai Pria", style = MaterialTheme.typography.labelSmall, color = NayrexCyanBright)
+                    }
+                    Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(28.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF4A1D3D))
+                                .border(2.5.dp, Color(0xFFF9A8D4), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Face3, contentDescription = "Nanay", tint = Color(0xFFF9A8D4), modifier = Modifier.size(34.dp))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Nanay", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Mempelai Wanita", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF9A8D4))
+                    }
+                }
+
+                Surface(
+                    color = NayrexNavySurface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF6B3C5C), RoundedCornerShape(12.dp))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "\"Dari pelanggan yang datang membawa router, kini kita melangkah bersama membangun masa depan dan Nayrex Network.\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NayrexTextPrimary
+                        )
+                        Text(
+                            "Tamu Hadir: ${invites.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFDE68A)
+                        )
+                        if (state.employees.isNotEmpty()) {
+                            Text(
+                                "Ucapan Tim: \"Selamat menempuh hidup baru Bos Derrex & Kak Nanay!\" — ${state.employees.joinToString { it.name.substringBefore(" ") }}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = NayrexCyanBright,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                color = NayrexEmerald
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(dialogue.text, style = MaterialTheme.typography.bodyLarge, color = NayrexTextSecondary)
                 }
 
                 Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("dialogue_next_button")
+                    onClick = onComplete,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEC4899), contentColor = Color.White),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("wedding_complete_button")
                 ) {
-                    Text("Lanjut", fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Simpan Foto Kenangan & Lanjutkan", fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -269,104 +447,189 @@ fun BukuKasModal(
     }
     val cashIn = dayTx.filter { !it.isExpense }.sumOf { it.amount }
     val cashOut = dayTx.filter { it.isExpense }.sumOf { it.amount }
+    val endCash = state.openingBalanceToday + cashIn - cashOut
 
-    PaperBoardModal(
-        title = "BUKU KAS",
-        subtitle = "Hari $selectedDay • ${state.dayOfWeekLabel} • catatan arus kas Nayrex Network",
+    NayrexGlossyModal(
+        title = "Buku Kas",
+        subtitle = "Catatan pemasukan dan pengeluaran perusahaan",
+        headerIcon = Icons.AutoMirrored.Filled.ReceiptLong,
+        balanceText = formatRupiah(state.balance),
         onClose = onClose,
-        closeTestTag = "close_bukukas_button"
+        closeTestTag = "close_bukukas_button",
+        maxWidth = 880.dp,
+        maxHeightFraction = 0.92f
     ) {
-        // Day filter tabs
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-            availableDays.forEach { d ->
-                val sel = d == selectedDay
-                Surface(
-                    color = if (sel) NayrexCyanBright else NayrexNavySurface,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .border(1.dp, if (sel) NayrexCyanBright else NayrexPanelBorder, RoundedCornerShape(8.dp))
-                        .clickable { selectedDay = d }
-                ) {
-                    Text(
-                        "Hari $d",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (sel) NayrexOnAccent else NayrexTextSecondary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
+        // Summary cards + Day selector pills (gold active) matching Buku Kas mockup
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BukuKasStatCard(Icons.Default.MonetizationOn, Color(0xFFF59E0B), "Kas Awal Hari", formatRupiah(state.openingBalanceToday), NayrexDeepNavy, Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.ArrowUpward, Color(0xFF16A34A), "Uang Masuk", formatRupiah(cashIn), Color(0xFF15803D), Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.ArrowDownward, Color(0xFFDC2626), "Uang Keluar", "-${formatRupiah(cashOut)}", Color(0xFFB91C1C), Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.AccountBalanceWallet, NayrexBlue, "Kas Akhir Hari", formatRupiah(endCash), NayrexDeepNavy, Modifier.weight(1f))
 
-        // 4 Summary Stat Boxes
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            KasSummaryBox("Kas awal hari", formatRupiah(state.openingBalanceToday), NayrexTextPrimary, Modifier.weight(1f))
-            KasSummaryBox("Uang masuk", formatRupiah(cashIn), NayrexEmerald, Modifier.weight(1f))
-            KasSummaryBox("Uang keluar", "-${formatRupiah(cashOut)}", NayrexCrimson, Modifier.weight(1f))
-            KasSummaryBox("Kas sekarang", formatRupiah(state.balance), NayrexCyanBright, Modifier.weight(1f))
-        }
-
-        Spacer(Modifier.height(10.dp))
-        HorizontalDivider(color = NayrexPanelBorder, thickness = 1.5.dp)
-        Spacer(Modifier.height(6.dp))
-
-        // Table header
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Text("Jam", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, modifier = Modifier.width(64.dp))
-            Text("Keterangan", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, modifier = Modifier.weight(1f))
-            Text("Jumlah", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, modifier = Modifier.width(120.dp))
-            Text("Sisa kas", style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, modifier = Modifier.width(120.dp))
-        }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-            if (dayTx.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                        Text("Belum ada catatan transaksi untuk Hari $selectedDay.", color = NayrexTextMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                availableDays.forEach { d ->
+                    val sel = d == selectedDay
+                    Surface(
+                        color = if (sel) NayrexCtaGoldMid else Color.White,
+                        shape = RoundedCornerShape(10.dp),
+                        shadowElevation = if (sel) 4.dp else 1.dp,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .border(
+                                1.5.dp,
+                                if (sel) Color(0xFFFFF3B0) else Color(0xFFCBD5E1),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { selectedDay = d }
+                            .testTag("bukukas_day_$d")
+                    ) {
+                        Text(
+                            "Hari $d",
+                            fontSize = 11.sp,
+                            color = if (sel) NayrexCtaGoldInk else NayrexDeepNavy,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
+                        )
                     }
                 }
             }
-            itemsIndexed(dayTx, key = { idx, tx -> "${idx}_${tx.id}" }) { _, tx ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(NayrexNavySurface)
-                        .clickable { onOpenReceipt(tx) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tx.timeLabel, style = MaterialTheme.typography.labelLarge, color = NayrexTextMuted, modifier = Modifier.width(64.dp))
-                    Text("${tx.customerName} (${tx.txCode})", style = MaterialTheme.typography.bodyMedium, color = NayrexTextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
-                    Text(
-                        text = if (tx.isExpense) "-${formatRupiah(tx.amount)}" else "+${formatRupiah(tx.amount)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (tx.isExpense) NayrexCrimson else NayrexEmerald,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(120.dp)
-                    )
-                    Text(
-                        text = formatRupiah(tx.runningBalance.takeIf { it > 0 } ?: state.balance),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = NayrexTextMuted,
-                        modifier = Modifier.width(120.dp)
-                    )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Striped ledger table with deep blue header matching mockup
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White)
+                .border(1.5.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(NayrexHeaderBlueEnd, NayrexDeepNavy)))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Jam", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(56.dp))
+                Text("Keterangan", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("Jenis", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(104.dp))
+                Text("Jumlah", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(120.dp))
+                Text("Saldo", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(116.dp))
+            }
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                if (dayTx.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                            Text("Belum ada catatan transaksi untuk Hari $selectedDay.", color = NayrexOsInkMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                itemsIndexed(dayTx, key = { idx, tx -> "${idx}_${tx.id}" }) { idx, tx ->
+                    val rowBg = if (idx % 2 == 0) Color.White else Color(0xFFEFF6FF)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(rowBg)
+                            .clickable { onOpenReceipt(tx) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tx.timeLabel, fontSize = 11.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
+                        Text(
+                            "${tx.customerName} (${tx.txCode})",
+                            fontSize = 11.sp,
+                            color = NayrexDeepNavy,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(modifier = Modifier.width(104.dp)) {
+                            Surface(
+                                color = if (tx.isExpense) Color(0xFFDC2626) else Color(0xFF16A34A),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    if (tx.isExpense) "Pengeluaran" else "Pemasukan",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (tx.isExpense) "-${formatRupiah(tx.amount)}" else "+${formatRupiah(tx.amount)}",
+                            fontSize = 11.sp,
+                            color = if (tx.isExpense) Color(0xFFB91C1C) else Color(0xFF15803D),
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.width(120.dp)
+                        )
+                        Text(
+                            text = formatRupiah(tx.runningBalance.takeIf { it > 0 } ?: state.balance),
+                            fontSize = 11.sp,
+                            color = NayrexDeepNavy,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.width(116.dp)
+                        )
+                    }
                 }
             }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFDBEAFE))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Default.Info, contentDescription = null, tint = NayrexBlue, modifier = Modifier.size(14.dp))
+            Text(
+                "Catatan kas di atas merupakan transaksi hari ke-$selectedDay. Ketuk baris untuk melihat struk.",
+                fontSize = 10.sp,
+                color = NayrexDeepNavy,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
 
 @Composable
-private fun KasSummaryBox(label: String, value: String, valueColor: Color, modifier: Modifier) {
+private fun BukuKasStatCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier
+) {
     Surface(
-        color = NayrexNavySurface,
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier.border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        shadowElevation = 2.dp,
+        modifier = modifier.border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
-            Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            Column {
+                Text(label, fontSize = 9.sp, color = NayrexOsInkMuted, maxLines = 1)
+                Text(value, fontSize = 11.sp, color = valueColor, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
         }
     }
 }
@@ -784,21 +1047,22 @@ fun UpgradeBoardModal(
                             }
                             items(VehicleType.entries.filter { it != VehicleType.FOOT }) { v ->
                                 val owned = state.ownedVehicle.ordinal >= v.ordinal
+                                val estMins = (28f / v.travelSpeedBoost).toInt()
                                 val vehTarget = UpgradePreviewTarget(
                                     id = "veh_${v.name}",
                                     title = v.displayName,
                                     subtitle = "Armada Lapangan 3D",
                                     kind = PreviewKind.VEHICLE,
                                     vehicleType = v,
-                                    statsSummary = "Kecepatan ${v.travelSpeedBoost}x",
-                                    benefitsSummary = "Mempercepat perjalanan teknisi ke lokasi pelanggan",
+                                    statsSummary = "Kecepatan ${v.travelSpeedBoost}x • Kargo ${v.baseRouterCapacity}R/${v.baseCableCapacity}K",
+                                    benefitsSummary = "Mempercepat perjalanan teknisi (~${estMins}m) & muat perangkat",
                                     requirementSummary = "Kantor Lv.1+",
                                     price = v.cost,
                                     owned = owned
                                 )
                                 UpgradePaperItemCard(
                                     title = v.displayName,
-                                    description = "Kecepatan perjalanan lapangan ${v.travelSpeedBoost}x lebih cepat.",
+                                    description = "Kecepatan ${v.travelSpeedBoost}x (~${estMins}m) • Muat ${v.baseRouterCapacity} Router, ${v.baseCableCapacity} Kabel.",
                                     icon = Icons.Default.DirectionsCar,
                                     selected = selectedPreview.id == vehTarget.id,
                                     owned = owned,
@@ -809,6 +1073,140 @@ fun UpgradeBoardModal(
                                         vm.buyVehicle(v)
                                     }
                                 )
+                            }
+                            if (state.ownedVehicle != VehicleType.FOOT) {
+                                val vl = state.vehicleLogistics
+                                item {
+                                    Surface(
+                                        color = Color(0xFF152238),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.5.dp, NayrexCyan.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    "LOGISTIK & BBM ${state.ownedVehicle.displayName.uppercase()}",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = NayrexCyanBright,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Text(
+                                                    "Estimasi ${state.estimatedFieldTravelMinutes}m (${String.format("%.1f", state.effectiveVehicleSpeedBoost)}x)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = NayrexEmerald,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(
+                                                        "BBM: ${vl.fuelPercent.toInt()}% (Hemat ${state.fuelBurnPerTripPct.toInt()}%/tugas)",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (vl.fuelPercent < 25f) NayrexAmber else NayrexTextPrimary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    LinearProgressIndicator(
+                                                        progress = { (vl.fuelPercent / 100f).coerceIn(0f, 1f) },
+                                                        color = if (vl.fuelPercent < 25f) NayrexAmber else NayrexEmerald,
+                                                        trackColor = Color(0xFF23324D),
+                                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                                    )
+                                                }
+                                                Button(
+                                                    onClick = { vm.refuelVehicle() },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = NayrexAmber, contentColor = NayrexOnAccent),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.testTag("refuel_vehicle_button")
+                                                ) {
+                                                    Text("Isi BBM", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        "Kargo Router: ${vl.loadedRouters}/${state.maxVehicleRouterCapacity} (Gudang ${state.inventory.routers})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = NayrexTextPrimary
+                                                    )
+                                                    Text(
+                                                        "Kargo Kabel: ${vl.loadedCables}/${state.maxVehicleCableCapacity} (Gudang ${state.inventory.fiberCables})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = NayrexTextPrimary
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { vm.loadVehicleCargo(-1, -1) },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Text("-1", color = NayrexTextSecondary, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { vm.loadVehicleCargo(1, 1) },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Text("+1", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                Button(
+                                                    onClick = { vm.syncMaxVehicleCargo() },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.testTag("load_cargo_max_button")
+                                                ) {
+                                                    Text("Muat Penuh", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                val vehicleSubsystems = listOf(
+                                    Triple("engine", "Upgrade Mesin (${vl.engineUpgradeLevel}/4)", "Percepat perjalanan teknisi lapangan (+0.35x)"),
+                                    Triple("cargo", "Upgrade Bagasi (${vl.cargoUpgradeLevel}/4)", "Tambah kapasitas +1 Router & +2 Kabel"),
+                                    Triple("fuel", "Upgrade Tangki BBM (${vl.fuelTankLevel}/4)", "Hemat konsumsi BBM & isi penuh tangki")
+                                )
+                                items(vehicleSubsystems) { (subKey, title, desc) ->
+                                    val curLv = when (subKey) {
+                                        "engine" -> vl.engineUpgradeLevel
+                                        "cargo" -> vl.cargoUpgradeLevel
+                                        else -> vl.fuelTankLevel
+                                    }
+                                    val cost = 1_800_000L + curLv * 1_200_000L
+                                    UpgradePaperItemCard(
+                                        title = title,
+                                        description = desc,
+                                        icon = when (subKey) {
+                                            "engine" -> Icons.Default.Speed
+                                            "cargo" -> Icons.Default.Inventory2
+                                            else -> Icons.Default.LocalGasStation
+                                        },
+                                        selected = false,
+                                        owned = curLv >= 4,
+                                        priceText = if (curLv >= 4) "MAKS" else formatRupiah(cost),
+                                        onSelect = {},
+                                        onBuy = { vm.upgradeVehicleSubsystem(subKey) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -895,6 +1293,20 @@ private fun UpgradePaperItemCard(
 }
 
 @Composable
+private fun KasSummaryBox(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Surface(
+        color = NayrexNavySurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted)
+            Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
 fun InventoryRackModal(
     state: GameState,
     onOpenComputerOs: () -> Unit,
@@ -949,6 +1361,10 @@ fun InventoryRackModal(
 @Composable
 fun CashierOverlay(
     state: GameState,
+    npcAgents: List<NpcCustomerAgent> = emptyList(),
+    onServeCounterQueue: () -> Unit = {},
+    onStartBargain: (String?) -> Unit = {},
+    onHandoverPickup: (String) -> Unit = {},
     onPayOffline: (String, PaymentMethod) -> Unit,
     onVerifyTransfer: (String) -> Unit,
     onOpenReceipt: (TransactionRecord) -> Unit,
@@ -960,144 +1376,227 @@ fun CashierOverlay(
     val pendingTransfers = remember(state.transactions) {
         state.transactions.filter { !it.isVerified && it.method == PaymentMethod.TRANSFER }
     }
+    val readyPickups = remember(state.jobs) {
+        state.jobs.filter { it.readyForPickup && it.status != JobStatus.COMPLETED }
+    }
+    val standingQueue = remember(npcAgents) {
+        npcAgents.filter { !it.isNanaySpecial && !it.angryLeaving && (it.state == NpcState.INTERACTING || it.queueSlot in 0..1) }
+            .sortedBy { if (it.queueSlot >= 0) it.queueSlot else 2 }
+    }
+    val seatedWaitingCount = remember(npcAgents) {
+        npcAgents.count { !it.isNanaySpecial && it.state == NpcState.WAITING && it.queueSlot == -1 }
+    }
+    val counterWaiter = standingQueue.firstOrNull() ?: npcAgents.firstOrNull { !it.isNanaySpecial && it.state == NpcState.WAITING }
 
     var selectedMethod by remember { mutableStateOf(PaymentMethod.CASH) }
     var cashGivenInput by remember { mutableStateOf("") }
 
-    PaperBoardModal(
-        title = "KONTER KASIR & PEMBAYARAN",
-        subtitle = "Terima tunai / QRIS Nayrex atau verifikasi transfer masuk",
+    NayrexGlossyModal(
+        title = "Konter Kasir & Pembayaran",
+        subtitle = "Antrian konter: ${standingQueue.size}/2 berdiri • $seatedWaitingCount duduk menunggu",
+        headerIcon = Icons.Default.PointOfSale,
         balanceText = formatRupiah(state.balance),
         onClose = onClose,
         closeTestTag = "close_cashier_button",
+        maxWidth = 880.dp,
         dismissOnOutsideClick = false
     ) {
-        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Pembayaran Langsung (Cash / QRIS)", style = MaterialTheme.typography.titleMedium, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { selectedMethod = PaymentMethod.CASH },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selectedMethod == PaymentMethod.CASH) NayrexCyanBright else NayrexNavySurface,
-                            contentColor = if (selectedMethod == PaymentMethod.CASH) NayrexOnAccent else NayrexTextSecondary
-                        )
-                    ) { Text("Tunai (Cash)", fontWeight = FontWeight.Bold) }
-                    Button(
-                        onClick = { selectedMethod = PaymentMethod.QRIS },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selectedMethod == PaymentMethod.QRIS) NayrexCyanBright else NayrexNavySurface,
-                            contentColor = if (selectedMethod == PaymentMethod.QRIS) NayrexOnAccent else NayrexTextSecondary
-                        )
-                    ) { Text("QRIS Nayrex", fontWeight = FontWeight.Bold) }
+        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                counterWaiter?.let { waiter ->
+                    Surface(
+                        color = Color(0xFFFFFBEB),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.8.dp, NayrexCtaGoldMid, RoundedCornerShape(12.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(NayrexCtaGoldMid.copy(alpha = 0.25f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.Person, contentDescription = null, tint = NayrexCtaGoldInk, modifier = Modifier.size(20.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${waiter.name} (Antrian Slot ${if (waiter.queueSlot >= 0) waiter.queueSlot + 1 else 1})",
+                                        color = NayrexDeepNavy,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        "${if (waiter.intentRepair) "Servis Router" else "Bayar Tagihan"} • ${formatRupiah(waiter.amountDue)} • Sabar ${waiter.patience}%",
+                                        color = Color(0xFFB45309),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                if (waiter.intentRepair) {
+                                    NayrexGoldButton(
+                                        text = "Tawar & Servis",
+                                        leadingIcon = Icons.Default.Handshake,
+                                        testTag = "cashier_bargain_button",
+                                        modifier = Modifier.weight(1f).height(40.dp),
+                                        onClick = { onStartBargain(waiter.id) }
+                                    )
+                                }
+                                Button(
+                                    onClick = onServeCounterQueue,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
+                                    modifier = Modifier.weight(0.8f).minimumInteractiveComponentSize().testTag("serve_counter_npc_button")
+                                ) {
+                                    Text("Layani", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ready-for-pickup DITINGGAL routers
+                if (readyPickups.isNotEmpty()) {
+                    Text("Router Siap Diambil (${readyPickups.size})", fontSize = 12.sp, color = Color(0xFF15803D), fontWeight = FontWeight.ExtraBold)
+                    readyPickups.take(2).forEach { job ->
+                        Surface(
+                            color = Color(0xFFDCFCE7),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.5.dp, Color(0xFF16A34A), RoundedCornerShape(10.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(job.customerName, color = NayrexDeepNavy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("Siap diambil H-${job.pickupScheduledDay} • ${formatRupiah(job.effectiveFee)}", color = Color(0xFF166534), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = { onHandoverPickup(job.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D), contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("handover_pickup_${job.id}")
+                                ) {
+                                    Text("Serahkan & Terima Bayar", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("Pembayaran Tagihan (Cash / QRIS)", fontSize = 12.sp, color = NayrexDeepNavy, fontWeight = FontWeight.ExtraBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(PaymentMethod.CASH to "Tunai (Cash)", PaymentMethod.QRIS to "QRIS Nayrex").forEach { (m, label) ->
+                        val active = selectedMethod == m
+                        Surface(
+                            color = if (active) NayrexBlue else Color.White,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .border(1.5.dp, if (active) NayrexCyanBright else Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                .clickable { selectedMethod = m }
+                        ) {
+                            Text(label, color = if (active) Color.White else NayrexDeepNavy, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                        }
+                    }
                 }
                 if (selectedMethod == PaymentMethod.CASH) {
                     OutlinedTextField(
                         value = cashGivenInput,
                         onValueChange = { cashGivenInput = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Uang Diterima (hitung kembalian)") },
+                        label = { Text("Uang Diterima", fontSize = 11.sp) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                } else {
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).border(1.dp, NayrexCyan, RoundedCornerShape(10.dp))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = "QRIS", tint = NayrexOsInk, modifier = Modifier.size(40.dp))
-                            Column {
-                                Text("QRIS NAYREX NETWORK", color = NayrexOsInk, fontWeight = FontWeight.Bold)
-                                Text("Scan oleh pelanggan lalu tekan Terima & Cetak Struk.", color = NayrexOsInkMuted, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
                 }
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     if (unpaidCustomers.isEmpty()) {
                         item {
-                            Text("Semua tagihan pelanggan di kasir sudah lunas!", color = NayrexEmerald, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                            Text("Semua tagihan pelanggan sudah lunas!", color = Color(0xFF15803D), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                         }
                     }
                     itemsIndexed(unpaidCustomers, key = { idx, cust -> "${idx}_${cust.id}" }) { _, cust ->
                         val cashNum = cashGivenInput.toLongOrNull() ?: cust.monthlyFee
                         val change = (cashNum - cust.monthlyFee).coerceAtLeast(0L)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(NayrexNavySurface)
-                                .border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(10.dp))
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(cust.name, fontWeight = FontWeight.Bold, color = NayrexTextPrimary)
-                                Text("Tagihan: ${formatRupiah(cust.monthlyFee)}", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                if (selectedMethod == PaymentMethod.CASH && cashGivenInput.isNotBlank()) {
-                                    Text("Kembalian: ${formatRupiah(change)}", color = NayrexEmerald, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            Button(
-                                onClick = { onPayOffline(cust.id, selectedMethod) },
-                                colors = ButtonDefaults.buttonColors(containerColor = NayrexEmerald, contentColor = Color.White)
+                            Row(
+                                modifier = Modifier.padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Terima & Struk")
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(cust.name, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, fontSize = 12.sp)
+                                    Text("Tagihan: ${formatRupiah(cust.monthlyFee)}", color = NayrexBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    if (selectedMethod == PaymentMethod.CASH && cashGivenInput.isNotBlank()) {
+                                        Text("Kembalian: ${formatRupiah(change)}", color = Color(0xFF15803D), fontSize = 10.sp)
+                                    }
+                                }
+                                Button(
+                                    onClick = { onPayOffline(cust.id, selectedMethod) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White)
+                                ) {
+                                    Text("Terima", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Verifikasi Transfer & Struk", style = MaterialTheme.typography.titleMedium, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(0.95f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Verifikasi Transfer & Struk", fontSize = 12.sp, color = NayrexDeepNavy, fontWeight = FontWeight.ExtraBold)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     itemsIndexed(pendingTransfers, key = { idx, tx -> "${idx}_pend_${tx.id}" }) { _, tx ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF192E4D))
-                                .border(1.dp, NayrexCyanBright.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            color = Color(0xFFDBEAFE),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().border(1.5.dp, NayrexBlue, RoundedCornerShape(10.dp))
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${tx.customerName} (${tx.txCode})", fontWeight = FontWeight.Bold, color = NayrexTextPrimary)
-                                Text("${formatRupiah(tx.amount)} • ${tx.packageName}", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall)
-                            }
-                            Button(
-                                onClick = { onVerifyTransfer(tx.id) },
-                                colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent)
-                            ) {
-                                Text("Verifikasi", fontWeight = FontWeight.Bold)
+                            Row(modifier = Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${tx.customerName} (${tx.txCode})", fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, fontSize = 11.sp)
+                                    Text("${formatRupiah(tx.amount)} • ${tx.packageName}", color = NayrexBlue, fontSize = 10.sp)
+                                }
+                                Button(
+                                    onClick = { onVerifyTransfer(tx.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NayrexBlue, contentColor = Color.White)
+                                ) {
+                                    Text("Verifikasi", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
                             }
                         }
                     }
                     itemsIndexed(state.transactions.filter { it.isVerified }.take(8), key = { idx, tx -> "${idx}_ver_${tx.id}" }) { _, tx ->
-                        Row(
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(NayrexNavySurface)
-                                .border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
                                 .clickable { onOpenReceipt(tx) }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${tx.txCode} — ${tx.customerName}", color = NayrexTextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Text("${formatRupiah(tx.amount)} • ${tx.method.label}", color = if (tx.isExpense) NayrexCrimson else NayrexEmerald, style = MaterialTheme.typography.labelSmall)
+                            Row(modifier = Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${tx.txCode} — ${tx.customerName}", color = NayrexDeepNavy, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("${formatRupiah(tx.amount)} • ${tx.method.label}", color = if (tx.isExpense) Color(0xFFB91C1C) else Color(0xFF15803D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Lihat Struk", tint = NayrexBlue)
                             }
-                            Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Lihat Struk", tint = NayrexCyanBright)
                         }
                     }
                 }
@@ -1262,312 +1761,225 @@ fun EndOfDayReportModal(
     val summary = state.lastClosingSummary ?: DailyFinanceSummary(day = state.day)
     val netProfit = summary.revenue - summary.expenses
     val isProfit = netProfit >= 0L
-    val staffLine = if (state.employees.isEmpty()) {
-        "Belum ada teknisi tambahan — Derrex menangani seluruh tiket."
-    } else {
-        "${state.employees.size} staf aktif (${summary.staffJobsToday} tiket selesai oleh tim)."
-    }
+    val todayTx = remember(state.transactions, summary.day) { state.transactions.filter { it.day == summary.day && !it.isExpense }.take(5) }
     val xpPerLevel = 500
-    val xpInRank = state.companyXp % xpPerLevel
-    val xpFrac = (xpInRank.toFloat() / xpPerLevel).coerceIn(0.08f, 1f)
+    val xpFrac = ((state.companyXp % xpPerLevel).toFloat() / xpPerLevel).coerceIn(0.08f, 1f)
     val litStars = (summary.avgSatisfaction / 20f).toInt().coerceIn(1, 5)
     val ratingText = "%.1f / 5,0".format((summary.avgSatisfaction / 20f).coerceIn(1f, 5f))
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xD6080D16))
-            .clickable(enabled = false) {}
-            .safeDrawingPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+    NayrexGlossyModal(
+        title = "Laporan Akhir Hari",
+        subtitle = "Ringkasan operasional & keuangan • Hari ke-${summary.day}",
+        headerIcon = Icons.Default.Assessment,
+        balanceText = formatRupiah(state.balance),
+        ticketBadge = state.dayOfWeekLabel,
+        onClose = onEndDay,
+        closeTestTag = "end_day_close_x",
+        maxWidth = 900.dp,
+        maxHeightFraction = 0.92f,
+        dismissOnOutsideClick = false
     ) {
-        StickyPaperCard(
-            tapeAtTopCenter = true,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(min = 560.dp, max = 880.dp)
-                .fillMaxHeight(0.92f)
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            // LEFT COLUMN: List of services completed today
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(0.32f).fillMaxHeight().border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
             ) {
-                // LEFT RECEIPT COLUMN: Financial Breakdown + UNTUNG/RUGI Stamp + Barcode
-                Surface(
-                    color = NayrexNavySurface,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(0.46f)
-                        .fillMaxHeight()
-                        .border(1.2.dp, NayrexPanelBorder, RoundedCornerShape(14.dp))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                text = state.companyName.uppercase(),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = NayrexCyanBright,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            )
-                            Text(
-                                text = "LAPORAN HARI ${summary.day} • ${state.dayOfWeekLabel}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = NayrexTextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            )
-                            DashedReceiptDivider()
-
-                            ReceiptFinanceRow("Pendapatan Servis & Pasang", formatRupiah(summary.serviceRevenue), NayrexEmerald)
-                            ReceiptFinanceRow("Tagihan Langganan & Kasir", formatRupiah(summary.subscriptionRevenue), NayrexEmerald)
-                            Spacer(Modifier.height(2.dp))
-                            ReceiptFinanceRow("Belanja Stok Hardware", "-${formatRupiah(summary.stockExpense)}", NayrexCrimson)
-                            ReceiptFinanceRow("Rekrut & Gaji Staf", "-${formatRupiah(summary.staffAndPayrollExpense)}", NayrexCrimson)
-                            ReceiptFinanceRow("Tagihan & Pajak Operasional", "-${formatRupiah(summary.billsAndTaxExpense)}", NayrexCrimson)
-                            if (summary.overtimeCost > 0L) {
-                                ReceiptFinanceRow("Upah Lembur (s.d 22:00)", "-${formatRupiah(summary.overtimeCost)}", NayrexCrimson)
-                            }
-                            if (summary.promoAndUpgradeExpense > 0L) {
-                                ReceiptFinanceRow("Upgrade, Promo & Lainnya", "-${formatRupiah(summary.promoAndUpgradeExpense)}", NayrexCrimson)
-                            }
-
-                            DashedReceiptDivider()
-
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Aktivitas Hari Ini", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
+                    if (todayTx.isEmpty()) {
+                        Text("Belum ada pemasukan hari ini.", fontSize = 11.sp, color = NayrexOsInkMuted)
+                    } else {
+                        todayTx.forEach { tx ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFF1F5F9))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(
-                                        text = if (isProfit) "LABA BERSIH" else "RUGI BERSIH",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = NayrexTextPrimary,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = if (isProfit) "+${formatRupiah(netProfit)}" else "-${formatRupiah(kotlin.math.abs(netProfit))}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = if (isProfit) NayrexEmerald else NayrexCrimson,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-
-                                // Angled Stamp Badge (UNTUNG / RUGI)
-                                val stampColor = if (isProfit) NayrexEmerald else NayrexCrimson
-                                Box(
-                                    modifier = Modifier
-                                        .rotate(-7f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(stampColor.copy(alpha = 0.14f))
-                                        .border(2.dp, stampColor, RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = if (isProfit) "UNTUNG" else "RUGI",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = stampColor,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
+                                Text(tx.customerName, fontSize = 10.sp, color = NayrexDeepNavy, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("+${formatRupiah(tx.amount)}", fontSize = 9.sp, color = Color(0xFF15803D), fontWeight = FontWeight.ExtraBold)
                             }
                         }
-
-                        // Vector Barcode & Footer
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ReceiptBarcode(seed = summary.day * 37 + summary.jobsCompleted * 13)
-                            Text(
-                                text = "No. 00${summary.day} • Terima kasih sudah bekerja keras hari ini!",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NayrexTextMuted,
-                                maxLines = 1
-                            )
-                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        color = Color(0xFFFEF2F2),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Pelanggan pergi marah: ${state.angryWalkOutsCount}",
+                            fontSize = 10.sp,
+                            color = Color(0xFFB91C1C),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
                     }
                 }
+            }
 
-                // RIGHT COLUMN: Operational KPIs, Stars, XP, Staff, Loan & CTAs
+            // CENTER COLUMN: Crisp White Paper Receipt with Shimmering N Emblem + Red LUNAS Stamp + Barcode
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier.weight(0.36f).fillMaxHeight().border(1.5.dp, Color(0xFF93C5FD), RoundedCornerShape(14.dp))
+            ) {
                 Column(
-                    modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "KANTOR TUTUP",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = NayrexTextPrimary,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-
-                        // 3 KPI Tiles
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            EodKpiTile("Dilayani", "${summary.jobsCompleted}", NayrexCyanBright, Modifier.weight(1f))
-                            EodKpiTile("Tertunda", "${summary.jobsPending}", if (summary.jobsPending > 0) NayrexAmber else NayrexTextPrimary, Modifier.weight(1f))
-                            EodKpiTile("Nilai S", "${summary.perfectJobsToday}", NayrexEmerald, Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                        NayrexShimmerEmblem(size = 42.dp)
+                        Text("NAYREX NETWORK", fontSize = 13.sp, color = NayrexDeepNavy, fontWeight = FontWeight.ExtraBold)
+                        Text("STRUK HARIAN • HARI ${summary.day}", fontSize = 9.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = Color(0xFFCBD5E1))
+                        EodReceiptLine("Pendapatan Servis", formatRupiah(summary.serviceRevenue), Color(0xFF15803D))
+                        EodReceiptLine("Langganan & Kasir", formatRupiah(summary.subscriptionRevenue), Color(0xFF15803D))
+                        EodReceiptLine("Belanja Stok", "-${formatRupiah(summary.stockExpense)}", Color(0xFFB91C1C))
+                        EodReceiptLine("Gaji & Operasional", "-${formatRupiah(summary.staffAndPayrollExpense + summary.billsAndTaxExpense)}", Color(0xFFB91C1C))
+                        if (summary.overtimeCost > 0L) {
+                            EodReceiptLine("Upah Lembur", "-${formatRupiah(summary.overtimeCost)}", Color(0xFFB91C1C))
                         }
-
-                        // Stars & Reputation Row
-                        Surface(
-                            color = NayrexNavySurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Rata-rata bintang", style = MaterialTheme.typography.labelLarge, color = NayrexTextSecondary)
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        for (s in 1..5) {
-                                            Icon(
-                                                Icons.Default.Star,
-                                                contentDescription = null,
-                                                tint = if (s <= litStars) NayrexStarAmber else Color(0xFF334155),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(ratingText, style = MaterialTheme.typography.labelLarge, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Reputasi Perusahaan", style = MaterialTheme.typography.labelLarge, color = NayrexTextSecondary)
-                                    Text("${state.reputationTierLabel} (${state.reputation}%)", style = MaterialTheme.typography.labelLarge, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        // Company Level & XP Bar
-                        Surface(
-                            color = NayrexNavySurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        "Lv.${state.companyLevelRank} • ${state.officeLevel.title}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = NayrexCyanBright,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        "+${summary.xpGainedToday} XP",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = NayrexEmerald,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { xpFrac },
-                                    color = NayrexCyanBright,
-                                    trackColor = Color(0xFF23324D),
-                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-                                )
-                            }
-                        }
-
-                        // Staff Report + Optional Loan Card
-                        Surface(
-                            color = NayrexNavySurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Laporan Tim & Jaringan", style = MaterialTheme.typography.labelLarge, color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
-                                Text(staffLine, style = MaterialTheme.typography.labelSmall, color = NayrexTextSecondary)
-                                Text(
-                                    "Pelanggan aktif: ${state.activeCustomersCount} • Bandwidth ${state.usedBandwidthMbps}/${state.bandwidthCapacityMbps} Mbps",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NayrexCyanBright
-                                )
-                                if (state.loan.active) {
-                                    Text(
-                                        "Cicilan berikutnya: ${formatRupiah(state.loan.dailyInstallment)} (${state.loan.daysRemaining} hari lagi)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NayrexAmber,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Bottom Kas + Buku Kas + Lembur + Hari Berikutnya
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            color = Color(0xFF101929),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, NayrexPanelBorder, RoundedCornerShape(10.dp))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Kas toko sekarang", style = MaterialTheme.typography.labelLarge, color = NayrexTextSecondary)
-                                Text(formatRupiah(state.balance), style = MaterialTheme.typography.titleMedium, color = NayrexEmerald, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-
+                        HorizontalDivider(color = Color(0xFFCBD5E1))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = onOpenBukuKas,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.testTag("eod_bukukas_button")
-                                ) {
-                                    Text("Buku Kas", color = NayrexCyanBright, fontWeight = FontWeight.Bold)
-                                }
-                                if (!state.overtimeActive && state.minuteOfDay < 21 * 60) {
-                                    OutlinedButton(
-                                        onClick = onOvertime,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("overtime_button")
-                                    ) {
-                                        Text("Lembur", color = NayrexAmber, fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                            Column {
+                                Text(if (isProfit) "LABA BERSIH" else "RUGI BERSIH", fontSize = 10.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    if (isProfit) "+${formatRupiah(netProfit)}" else "-${formatRupiah(kotlin.math.abs(netProfit))}",
+                                    fontSize = 14.sp,
+                                    color = if (isProfit) Color(0xFF15803D) else Color(0xFFB91C1C),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
-                            Button(
-                                onClick = onEndDay,
-                                colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                                modifier = Modifier.testTag("end_day_button")
+                            Box(
+                                modifier = Modifier
+                                    .rotate(-9f)
+                                    .border(2.dp, Color(0xFFDC2626), RoundedCornerShape(6.dp))
+                                    .background(Color(0x18DC2626), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("Selanjutnya", fontWeight = FontWeight.ExtraBold)
+                                Text(if (isProfit) "LUNAS" else "DEFISIT", color = Color(0xFFDC2626), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ReceiptBarcode(seed = summary.day * 37 + summary.jobsCompleted * 13)
+                        Text("No. NRX-00${summary.day}", fontSize = 9.sp, color = NayrexOsInkMuted)
+                    }
                 }
             }
+
+            // RIGHT COLUMN: Stats, Stars, Reputation, Level & CTAs
+            Column(
+                modifier = Modifier.weight(0.32f).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        EodLightTile("Selesai", "${summary.jobsCompleted}", NayrexBlue, Modifier.weight(1f))
+                        EodLightTile("Tunda", "${summary.jobsPending}", Color(0xFFD97706), Modifier.weight(1f))
+                        EodLightTile("Nilai S", "${summary.perfectJobsToday}", Color(0xFF16A34A), Modifier.weight(1f))
+                    }
+
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Rating Pelanggan ($ratingText)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NayrexDeepNavy)
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                for (s in 1..5) {
+                                    Icon(Icons.Default.Star, contentDescription = null, tint = if (s <= litStars) NayrexStarAmber else Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Text("Reputasi: ${state.reputationTierLabel} (${state.reputation}%)", fontSize = 10.sp, color = NayrexBlue, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Level ${state.companyLevelRank}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                                Text("+${summary.xpGainedToday} XP", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF15803D))
+                            }
+                            LinearProgressIndicator(
+                                progress = { xpFrac },
+                                color = NayrexCtaGoldMid,
+                                trackColor = Color(0xFFE2E8F0),
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = onOpenBukuKas,
+                            modifier = Modifier.weight(1f).testTag("eod_bukukas_button"),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                        ) { Text("Buku Kas", color = NayrexDeepNavy, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+
+                        if (!state.overtimeActive && state.minuteOfDay < 21 * 60) {
+                            OutlinedButton(
+                                onClick = onOvertime,
+                                modifier = Modifier.weight(1f).testTag("overtime_button"),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                            ) { Text("Lembur", color = Color(0xFFD97706), fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                        }
+                    }
+                    NayrexGoldButton(
+                        text = "Lanjut Hari ${summary.day + 1}",
+                        leadingIcon = Icons.Default.ArrowForward,
+                        testTag = "end_day_button",
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        onClick = onEndDay
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EodReceiptLine(label: String, value: String, color: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 10.sp, color = NayrexOsInkMuted)
+        Text(value, fontSize = 10.sp, color = color, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun EodLightTile(label: String, value: String, color: Color, modifier: Modifier) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.border(1.2.dp, color.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+    ) {
+        Column(modifier = Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontSize = 16.sp, color = color, fontWeight = FontWeight.ExtraBold)
+            Text(label, fontSize = 9.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.Bold)
         }
     }
 }
