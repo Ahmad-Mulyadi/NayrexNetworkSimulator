@@ -88,24 +88,30 @@ class GlShaderProgram {
                 N = normalize(N + bump * (0.28 + 0.35 * (1.0 - uRoughness)));
             }
 
-            float diff = max(dot(N, L), 0.0);
+            float rawDiff = max(dot(N, L), 0.0);
+            // Soft stylized key/fill hemisphere shading inspired by clean diorama workshop visuals
+            float diff = smoothstep(0.02, 0.95, rawDiff) * 0.72 + rawDiff * 0.28;
+            vec3 fillDir = normalize(vec3(-0.65, 0.55, -0.50));
+            float fillDiff = max(dot(N, fillDir), 0.0) * 0.24;
             float hemi = 0.5 + 0.5 * N.y;
 
             float effRough = clamp(uRoughness - uWetness * 0.38, 0.08, 0.96);
-            float shininess = mix(96.0, 8.0, effRough);
+            float shininess = mix(96.0, 10.0, effRough);
             vec3 H = normalize(L + V);
-            float specTerm = pow(max(dot(N, H), 0.0), shininess) * mix(0.65, 0.08, effRough);
-            vec3 specColor = mix(vec3(1.0), baseColor, uMetallic) * specTerm * (1.0 + uWetness * 0.8);
+            float specTerm = pow(max(dot(N, H), 0.0), shininess) * mix(0.70, 0.10, effRough);
+            vec3 specColor = mix(vec3(1.0), baseColor, uMetallic) * specTerm * (1.0 + uWetness * 0.85);
 
-            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (0.14 + 0.22 * uWetness + 0.15 * uMetallic);
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.16 + 0.26 * uWetness + 0.18 * uMetallic);
 
             float wallAo = 1.0;
-            if (vWorldPos.y < 0.40 && (vWorldPos.z < -2.1 || vWorldPos.x < -2.7)) {
-                wallAo = 0.86;
+            if (vWorldPos.y < 0.42 && (vWorldPos.z < -2.1 || vWorldPos.x < -2.7)) {
+                wallAo = mix(0.76, 1.0, clamp(vWorldPos.y / 0.42, 0.0, 1.0));
             }
-            vec3 darkAlbedo = baseColor * (1.0 - uWetness * 0.16);
-            vec3 diffuseContrib = darkAlbedo * (uAmbient + vec3(0.78) * diff + vec3(0.16) * hemi) * wallAo;
-            vec3 lit = diffuseContrib + specColor + darkAlbedo * uEmissive + vec3(fresnel * 0.72);
+            vec3 darkAlbedo = baseColor * (1.0 - uWetness * 0.12);
+            vec3 keyCol = vec3(1.02, 0.99, 0.94);
+            vec3 skyFillCol = vec3(0.78, 0.88, 1.02);
+            vec3 diffuseContrib = darkAlbedo * (uAmbient + keyCol * 0.74 * diff + skyFillCol * fillDiff + skyFillCol * 0.18 * hemi) * wallAo;
+            vec3 lit = diffuseContrib + specColor + darkAlbedo * uEmissive + skyFillCol * vec3(fresnel * 0.58);
             lit += vec3(0.75, 0.85, 1.0) * (uLightning * 0.48 * (0.4 + 0.6 * diff));
             gl_FragColor = vec4(clamp(lit, 0.0, 1.0), uColor.a);
         }
@@ -226,7 +232,13 @@ class GlShaderProgram {
         GLES20.glEnableVertexAttribArray(aTexCoordHandle)
         GLES20.glVertexAttribPointer(aTexCoordHandle, 2, GLES20.GL_FLOAT, false, MeshLibrary.STRIDE_BYTES, buf)
 
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount)
+        if (a < 0.99f) {
+            GLES20.glDepthMask(false)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount)
+            GLES20.glDepthMask(true)
+        } else {
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount)
+        }
     }
 
     private fun getOrUploadGlbTexture(image: GlbImageAsset): Int {
@@ -554,7 +566,8 @@ object Model3dDrawer {
         weather: WeatherType = WeatherType.SUNNY,
         minuteOfDay: Int = 540,
         bannerInstalled: Boolean = false,
-        waitingRoutersCount: Int = 0
+        waitingRoutersCount: Int = 0,
+        isShopOpen: Boolean = true
     ) {
         val hw = level.halfWidth
         val hd = level.halfDepth
@@ -647,10 +660,24 @@ object Model3dDrawer {
         val wallG = when (wallAccentIndex % 3) { 1 -> 0.85f; 2 -> 0.66f; else -> 0.77f }
         val wallB = when (wallAccentIndex % 3) { 1 -> 0.78f; 2 -> 0.72f; else -> 0.81f }
 
-        // 4. Left Cutaway Wall (-X) Split Around Hinged Glass Entry Door + Front Window
-        // Back segment (z: -hd .. -0.38)
-        val backLeftLen = (-0.38f - (-hd)).coerceAtLeast(0.4f)
-        shader.drawMesh(MeshLibrary.unitCube, -hw, 1.45f, -hd + backLeftLen * 0.5f, 0.18f, 2.9f, backLeftLen, 0f, wallR, wallG, wallB, roughness = 0.74f)
+        // 4. Left Cutaway Wall (-X) Split Around Large Kiosk Storefront Glass Window + Hinged Glass Entry Door
+        val winZStart = -2.38f
+        val winZEnd = -0.44f
+        val winW = winZEnd - winZStart
+        val winCenterZ = (winZStart + winZEnd) * 0.5f
+        val winBottomY = 0.68f
+        val winTopY = 2.38f
+        val winH = winTopY - winBottomY
+        val winCenterY = (winBottomY + winTopY) * 0.5f
+
+        // Back corner pier (z: -hd .. winZStart)
+        val backPierLen = (winZStart - (-hd)).coerceAtLeast(0.25f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, 1.45f, -hd + backPierLen * 0.5f, 0.18f, 2.9f, backPierLen, 0f, wallR, wallG, wallB, roughness = 0.74f)
+        // Low wall sill beneath kiosk window + header wall above kiosk window (leaving wide transparent glass opening!)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, winBottomY * 0.5f, winCenterZ, 0.18f, winBottomY, winW, 0f, wallR, wallG, wallB, roughness = 0.74f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, winTopY + (2.9f - winTopY) * 0.5f, winCenterZ, 0.18f, 2.9f - winTopY, winW, 0f, wallR, wallG, wallB, roughness = 0.74f)
+        // Narrow pier between kiosk window & door frame
+        shader.drawMesh(MeshLibrary.unitCube, -hw, 1.45f, -0.41f, 0.18f, 2.9f, 0.08f, 0f, wallR, wallG, wallB, roughness = 0.74f)
         // Front segment (z: 0.78 .. hd)
         val frontLeftLen = (hd - 0.78f).coerceAtLeast(0.4f)
         shader.drawMesh(MeshLibrary.unitCube, -hw, 1.45f, 0.78f + frontLeftLen * 0.5f, 0.18f, 2.9f, frontLeftLen, 0f, wallR, wallG, wallB, roughness = 0.74f)
@@ -660,23 +687,43 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitCube, -hw, 1.08f, -0.36f, 0.22f, 2.16f, 0.08f, 0f, 0.84f, 0.88f, 0.92f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
         shader.drawMesh(MeshLibrary.unitCube, -hw, 1.08f, 0.76f, 0.22f, 2.16f, 0.08f, 0f, 0.84f, 0.88f, 0.92f, tex = TexId.BRUSHED_METAL, metallic = 0.75f)
 
-        // Hinged Animated Glass Entry Door (pivots cleanly at z = -0.34f!)
+        // Hinged Animated Glass Entry Door (pivots cleanly at z = -0.34f!) with true transparent glass & BUKA/TUTUP sign
         val hingeX = -hw + 0.02f
         val hingeZ = -0.34f
         val doorWidth = 1.06f
         val doorRad = Math.toRadians(doorOpenAngle.toDouble()).toFloat()
         val doorCenterX = hingeX + sin(doorRad) * (doorWidth * 0.5f)
         val doorCenterZ = hingeZ + cos(doorRad) * (doorWidth * 0.5f)
-        shader.drawMesh(MeshLibrary.unitBeveledBox, doorCenterX, 1.08f, doorCenterZ, 0.08f, 2.08f, doorWidth, doorOpenAngle, 0.84f, 0.88f, 0.92f, tex = TexId.BRUSHED_METAL, roughness = 0.35f, metallic = 0.72f)
-        shader.drawMesh(MeshLibrary.unitCube, doorCenterX, 1.24f, doorCenterZ, 0.10f, 1.32f, doorWidth * 0.78f, doorOpenAngle, 0.45f, 0.76f, 0.92f, 0.62f, roughness = 0.08f)
-        // BUKA emerald sign on glass door
-        shader.drawMesh(MeshLibrary.unitCube, doorCenterX + 0.06f, 1.45f, doorCenterZ, 0.03f, 0.22f, 0.42f, doorOpenAngle, 0.08f, 0.82f, 0.45f, 1f, 0.55f)
+        // Outer slim aluminum door perimeter bars (keeps center truly open/see-through)
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX, 2.08f, doorCenterZ, 0.09f, 0.10f, doorWidth, doorOpenAngle, 0.78f, 0.84f, 0.90f, tex = TexId.BRUSHED_METAL, metallic = 0.72f)
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX, 0.22f, doorCenterZ, 0.09f, 0.42f, doorWidth, doorOpenAngle, 0.74f, 0.80f, 0.86f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCube, hingeX + sin(doorRad) * 0.05f, 1.08f, hingeZ + cos(doorRad) * 0.05f, 0.09f, 2.12f, 0.09f, doorOpenAngle, 0.78f, 0.84f, 0.90f, tex = TexId.BRUSHED_METAL, metallic = 0.72f)
+        shader.drawMesh(MeshLibrary.unitCube, hingeX + sin(doorRad) * (doorWidth - 0.05f), 1.08f, hingeZ + cos(doorRad) * (doorWidth - 0.05f), 0.09f, 2.12f, 0.09f, doorOpenAngle, 0.78f, 0.84f, 0.90f, tex = TexId.BRUSHED_METAL, metallic = 0.72f)
+        // Semi-transparent sky-tinted door glass + diagonal specular reflection highlight
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX, 1.24f, doorCenterZ, 0.028f, 1.62f, doorWidth - 0.16f, doorOpenAngle, 0.62f, 0.86f, 0.98f, 0.22f, emissive = 0.06f, roughness = 0.05f, metallic = 0.25f)
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX + 0.02f, 1.38f, doorCenterZ - 0.12f, 0.01f, 0.95f, 0.12f, doorOpenAngle, 0.94f, 0.98f, 1.0f, 0.18f, emissive = 0.18f, rotX = 28f, roughness = 0.05f)
+        // Crisp Dynamic BUKA (green) / TUTUP (red) Sign on glass door
+        val signTex = if (isShopOpen) TexId.SIGN_BUKA else TexId.SIGN_TUTUP
+        val signR = if (isShopOpen) 0.16f else 0.92f
+        val signG = if (isShopOpen) 0.82f else 0.18f
+        val signB = if (isShopOpen) 0.42f else 0.20f
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX + 0.055f, 1.48f, doorCenterZ, 0.028f, 0.24f, 0.48f, doorOpenAngle, 1f, 1f, 1f, 1f, emissive = 0.30f, tex = signTex)
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX - 0.055f, 1.48f, doorCenterZ, 0.028f, 0.24f, 0.48f, doorOpenAngle, 1f, 1f, 1f, 1f, emissive = 0.30f, tex = signTex)
+        // Small hanging string/triangle accent
+        shader.drawMesh(MeshLibrary.unitCube, doorCenterX + 0.055f, 1.66f, doorCenterZ, 0.016f, 0.10f, 0.02f, doorOpenAngle, signR, signG, signB, 1f, emissive = 0.25f)
 
-        // Left Front Window looking out to weather
-        val winGlow = if (weather.rainIntensity > 0.4f) 0.25f else 0.55f
-        shader.drawMesh(MeshLibrary.unitBeveledBox, -hw + 0.05f, 1.65f, -1.35f, 0.22f, 1.12f, 1.48f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.5f)
-        shader.drawMesh(MeshLibrary.unitCube, -hw + 0.06f, 1.65f, -1.35f, 0.24f, 0.96f, 1.32f, 0f, 0.42f, 0.68f, 0.88f, 0.65f, winGlow, roughness = 0.08f)
-        shader.drawMesh(MeshLibrary.unitCube, -hw + 0.12f, 1.75f, -1.35f, 0.04f, 0.24f, 0.95f, 0f, 0.08f, 0.78f, 1.0f, 1f, 0.78f)
+        // Large Kiosk / Storefront Display Window next to door (truly open wall + slim aluminum frame + clear glass!)
+        val winGlow = if (weather.rainIntensity > 0.4f) 0.10f else 0.22f
+        // Outer metallic frame (top, bottom ledge, left & right jambs) + slim central mullion
+        shader.drawMesh(MeshLibrary.unitBeveledBox, -hw, winTopY, winCenterZ, 0.24f, 0.08f, winW + 0.06f, 0f, 0.26f, 0.33f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitBeveledBox, -hw, winBottomY, winCenterZ, 0.28f, 0.09f, winW + 0.08f, 0f, 0.26f, 0.33f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, winCenterY, winZStart + 0.03f, 0.22f, winH, 0.07f, 0f, 0.26f, 0.33f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, winCenterY, winZEnd - 0.03f, 0.22f, winH, 0.07f, 0f, 0.26f, 0.33f, 0.42f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, winCenterY, winCenterZ, 0.10f, winH - 0.08f, 0.045f, 0f, 0.30f, 0.38f, 0.48f, tex = TexId.BRUSHED_METAL, metallic = 0.62f)
+        // Wide crystal-clear sky-tinted kiosk glass + crisp diagonal glass glare streaks
+        shader.drawMesh(MeshLibrary.unitCube, -hw, winCenterY, winCenterZ, 0.025f, winH - 0.08f, winW - 0.10f, 0f, 0.58f, 0.86f, 0.99f, 0.20f, emissive = winGlow * 0.30f, roughness = 0.04f, metallic = 0.22f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw + 0.02f, winCenterY + 0.06f, winCenterZ - 0.46f, 0.01f, winH * 0.72f, 0.16f, 0f, 0.94f, 0.98f, 1.0f, 0.16f, emissive = 0.18f, rotX = 28f, roughness = 0.05f)
+        shader.drawMesh(MeshLibrary.unitCube, -hw + 0.02f, winCenterY - 0.08f, winCenterZ + 0.38f, 0.01f, winH * 0.60f, 0.10f, 0f, 0.94f, 0.98f, 1.0f, 0.14f, emissive = 0.16f, rotX = 28f, roughness = 0.05f)
 
         // 5. Back Wall (-Z): Office Section with Rear Outdoor Window + Red-Brick ISP Technician Bay + Architectural Divider
         val leftSpan = w * 0.55f
@@ -692,13 +739,17 @@ object Model3dDrawer {
         shader.drawMesh(MeshLibrary.unitCube, backWinX, 0.525f, -hd, backWinW, 1.05f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
         shader.drawMesh(MeshLibrary.unitCube, backWinX, 2.46f, -hd, backWinW, 0.88f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
         shader.drawMesh(MeshLibrary.unitCube, rightAdminStart + rightAdminLen * 0.5f, 1.45f, -hd, rightAdminLen, 2.9f, 0.18f, 0f, wallR, wallG, wallB, roughness = 0.75f)
-        // Rear Window Aluminum Frame, Center Mullion & Clear Outdoor Glass
+        // Rear Window Aluminum Frame, Center Mullion & True Transparent Outdoor Glass
         shader.drawMesh(MeshLibrary.unitBeveledBox, backWinX, 1.06f, -hd, backWinW + 0.06f, 0.06f, 0.22f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
         shader.drawMesh(MeshLibrary.unitBeveledBox, backWinX, 2.01f, -hd, backWinW + 0.06f, 0.06f, 0.22f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
         shader.drawMesh(MeshLibrary.unitCube, backWinX, 1.535f, -hd, 0.05f, 0.94f, 0.20f, 0f, 0.26f, 0.32f, 0.40f, tex = TexId.BRUSHED_METAL, metallic = 0.65f)
-        shader.drawMesh(MeshLibrary.unitCube, backWinX, 1.535f, -hd, backWinW - 0.06f, 0.90f, 0.04f, 0f, 0.52f, 0.78f, 0.96f, 0.34f, winGlow * 0.45f, roughness = 0.08f)
+        shader.drawMesh(MeshLibrary.unitCube, backWinX, 1.535f, -hd, backWinW - 0.06f, 0.90f, 0.03f, 0f, 0.58f, 0.86f, 0.98f, 0.22f, winGlow * 0.35f, roughness = 0.05f, metallic = 0.2f)
+        shader.drawMesh(MeshLibrary.unitCube, backWinX - 0.22f, 1.55f, -hd + 0.02f, 0.10f, 0.68f, 0.01f, 0f, 0.94f, 0.98f, 1.0f, 0.18f, 0.18f, rotZ = -28f, roughness = 0.05f)
 
-        shader.drawMesh(MeshLibrary.unitCube, hw - rightSpan * 0.5f, 1.45f, -hd, rightSpan, 2.9f, 0.18f, 0f, 0.94f, 0.94f, 0.94f, tex = TexId.BRICK_WALL, tileU = 2.8f, tileV = 2.2f, roughness = 0.86f)
+        shader.drawMesh(MeshLibrary.unitCube, hw - rightSpan * 0.5f, 1.45f, -hd, rightSpan, 2.9f, 0.18f, 0f, 0.96f, 0.92f, 0.90f, tex = TexId.BRICK_WALL, tileU = 2.8f, tileV = 2.2f, roughness = 0.84f)
+        // Clean dark architectural bevel caps along top edges of cutaway walls (matches diorama style)
+        shader.drawMesh(MeshLibrary.unitCube, -hw, 2.93f, 0f, 0.24f, 0.08f, d + 0.18f, 0f, 0.19f, 0.23f, 0.30f, tex = TexId.BRUSHED_METAL, roughness = 0.45f, metallic = 0.55f)
+        shader.drawMesh(MeshLibrary.unitCube, 0f, 2.93f, -hd, w + 0.18f, 0.08f, 0.24f, 0f, 0.19f, 0.23f, 0.30f, tex = TexId.BRUSHED_METAL, roughness = 0.45f, metallic = 0.55f)
         // Workshop pillar / half-divider between admin & service bench
         shader.drawMesh(MeshLibrary.unitBeveledBox, 0.45f, 1.45f, -hd + 0.22f, 0.24f, 2.9f, 0.44f, 0f, 0.30f, 0.36f, 0.44f, tex = TexId.BRUSHED_METAL, roughness = 0.45f, metallic = 0.6f)
 

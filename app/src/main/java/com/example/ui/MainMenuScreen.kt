@@ -672,25 +672,25 @@ private fun WhitePillMenuButton(
             .minimumInteractiveComponentSize()
             .heightIn(min = 42.dp)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7EFFA))))
-            .border(1.5.dp, Color(0xFFFFFFFF), shape)
+            .background(Brush.verticalGradient(listOf(Color(0xEE142D57), Color(0xF50B1C38))))
+            .border(1.5.dp, NayrexCyanBright.copy(alpha = 0.65f), shape)
             .clickable(onClick = onClick)
             .testTag(testTag)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = NayrexDeepNavy, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(19.dp))
         Text(
             text = title,
-            color = NayrexDeepNavy,
+            color = Color.White,
             fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
         if (trailingIcon != null) {
-            Icon(trailingIcon, contentDescription = null, tint = NayrexDeepNavy.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
+            Icon(trailingIcon, contentDescription = null, tint = Color(0xFF9EC3F2), modifier = Modifier.size(15.dp))
         }
     }
 }

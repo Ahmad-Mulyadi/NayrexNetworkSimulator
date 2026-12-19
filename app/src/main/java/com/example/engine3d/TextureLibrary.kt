@@ -39,7 +39,9 @@ enum class TexId {
     CASUAL_STRIPE,
     TREE_FOLIAGE,
     ROOF_TILES,
-    ODP_BOX_LABEL
+    ODP_BOX_LABEL,
+    SIGN_BUKA,
+    SIGN_TUTUP
 }
 
 class TextureLibrary {
@@ -78,7 +80,34 @@ class TextureLibrary {
         upload(TexId.TREE_FOLIAGE, createFoliageBitmap(res / 2))
         upload(TexId.ROOF_TILES, createRoofTilesBitmap(res / 2))
         upload(TexId.ODP_BOX_LABEL, createOdpBoxBitmap(res / 2))
+        upload(TexId.SIGN_BUKA, createShopSignBitmap(isOpen = true))
+        upload(TexId.SIGN_TUTUP, createShopSignBitmap(isOpen = false))
         initMultimeterLcdTexture()
+    }
+
+    private fun createShopSignBitmap(isOpen: Boolean): Bitmap {
+        val w = 256
+        val h = 128
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(if (isOpen) Color.rgb(22, 163, 74) else Color.rgb(220, 38, 38))
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 10f
+        }
+        c.drawRoundRect(8f, 8f, w - 8f, h - 8f, 16f, 16f, border)
+        val label = if (isOpen) "BUKA" else "TUTUP"
+        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = if (isOpen) 72f else 62f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        val fm = txt.fontMetrics
+        val baseline = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
+        c.drawText(label, w * 0.5f, baseline, txt)
+        return bmp
     }
 
     private fun initMultimeterLcdTexture() {

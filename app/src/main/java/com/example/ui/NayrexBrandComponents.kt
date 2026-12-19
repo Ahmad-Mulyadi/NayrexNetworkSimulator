@@ -1,11 +1,14 @@
 package com.example.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -26,8 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -303,10 +308,17 @@ fun NayrexGlossyModal(
         )
     } else Modifier
 
+    val popScale = remember { Animatable(0.90f) }
+    val popAlpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { popAlpha.animateTo(1f, tween(160)) }
+        launch { popScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium)) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xA8051329))
+            .background(Color(0xB8051329).copy(alpha = 0.72f * popAlpha.value))
             .then(backdropMod)
             .safeDrawingPadding()
             .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -318,20 +330,25 @@ fun NayrexGlossyModal(
                 .fillMaxWidth(0.95f)
                 .widthIn(max = maxWidth)
                 .fillMaxHeight(maxHeightFraction)
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                    alpha = popAlpha.value
+                }
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }
                 ) {}
         ) {
-            // Main glowing blue-framed light window
+            // Main glowing blue-framed dark navy window
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = 8.dp, end = 8.dp)
                     .shadow(18.dp, outerShape, ambientColor = NayrexCyanBright, spotColor = NayrexBlue)
                     .clip(outerShape)
-                    .background(Brush.verticalGradient(listOf(Color(0xFFF3F8FF), Color(0xFFE3F0FF))))
-                    .border(2.5.dp, Brush.linearGradient(listOf(NayrexCyanBright, NayrexBlue, NayrexCyanBright)), outerShape)
+                    .background(Brush.verticalGradient(listOf(Color(0xF70E2140), Color(0xFA09172E))))
+                    .border(2.2.dp, Brush.linearGradient(listOf(NayrexCyanBright, NayrexBlue, NayrexCyanBright)), outerShape)
             ) {
                 // Glossy Blue Header Banner with diagonal stripe motif
                 Box(
@@ -459,8 +476,8 @@ fun NayrexGlossyModal(
                     .size(44.dp)
                     .shadow(8.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(NayrexCyanBright, NayrexBlue)))
-                    .border(2.5.dp, Color.White, CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C))))
+                    .border(2.5.dp, Color(0xFFFFD4D4), CircleShape)
                     .clickable(onClick = onClose)
                     .testTag(closeTestTag),
                 contentAlignment = Alignment.Center

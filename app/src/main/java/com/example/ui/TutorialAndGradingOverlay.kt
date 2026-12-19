@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -279,7 +280,7 @@ fun JobGradeResultModal(
     NayrexGlossyModal(
         title = if (result.isLearnMode) "Laporan Latihan Servis" else "Laporan Servis",
         subtitle = "${result.deviceOrPackage} • ${result.customerName}",
-        headerIcon = Icons.Default.FactCheck,
+        headerIcon = Icons.AutoMirrored.Filled.FactCheck,
         ticketBadge = "TICKET ${result.ticketCode}",
         onClose = onContinue,
         closeTestTag = "job_grade_close_x",
@@ -293,9 +294,9 @@ fun JobGradeResultModal(
         ) {
             // Left device preview card
             Surface(
-                color = Color.White,
+                color = Color(0xFF12274B),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(0.34f).fillMaxHeight().border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                modifier = Modifier.weight(0.34f).fillMaxHeight().border(1.2.dp, Color(0xFF3B82F6).copy(alpha = 0.6f), RoundedCornerShape(14.dp))
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -307,27 +308,28 @@ fun JobGradeResultModal(
                             modifier = Modifier
                                 .size(92.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFFBFDBFE)))),
+                                .background(Brush.verticalGradient(listOf(Color(0xFF1B3F78), Color(0xFF0E2242))))
+                                .border(1.5.dp, NayrexCyanBright.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Router, contentDescription = null, tint = NayrexDeepNavy, modifier = Modifier.size(54.dp))
+                            Icon(Icons.Default.Router, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(54.dp))
                         }
-                        Text(result.deviceOrPackage, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, maxLines = 2)
+                        Text(result.deviceOrPackage, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2)
                         if (result.issueSummary.isNotBlank()) {
-                            Text(result.issueSummary, fontSize = 10.sp, color = NayrexOsInkMuted, lineHeight = 14.sp, maxLines = 3)
+                            Text(result.issueSummary, fontSize = 10.sp, color = Color(0xFFCBD5E1), lineHeight = 14.sp, maxLines = 3)
                         }
                     }
                     Surface(
-                        color = Color(0xFFEFF6FF),
+                        color = Color(0xFF0E1F3D),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                     ) {
                         Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(rank.title, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = NayrexBlue)
+                            Text(rank.title, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = NayrexCyanBright)
                             LinearProgressIndicator(
                                 progress = { xpFrac },
-                                color = NayrexBlue,
-                                trackColor = Color(0xFFCBD5E1),
+                                color = NayrexCyanBright,
+                                trackColor = Color(0xFF233C66),
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                             )
                         }
@@ -341,32 +343,32 @@ fun JobGradeResultModal(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Surface(
-                    color = Color.White,
+                    color = Color(0xFF12274B),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                    modifier = Modifier.fillMaxWidth().border(1.2.dp, Color(0xFF3B82F6).copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = NayrexBlue, modifier = Modifier.size(16.dp))
-                            Text("Detail Pekerjaan", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(16.dp))
+                            Text("Detail Pekerjaan", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                         }
                         stepsList.take(5).forEachIndexed { idx, step ->
                             val ok = step.score >= 70
-                            val pillColor = if (ok) Color(0xFF16A34A) else Color(0xFFD97706)
+                            val pillColor = if (ok) Color(0xFF4ADE80) else Color(0xFFFBBF24)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Box(
-                                    modifier = Modifier.size(20.dp).clip(CircleShape).background(NayrexDeepNavy),
+                                    modifier = Modifier.size(20.dp).clip(CircleShape).background(NayrexBlue),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("${idx + 1}", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
                                 }
-                                Text(step.stepName, fontSize = 11.sp, color = NayrexDeepNavy, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text(step.stepName, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = pillColor, modifier = Modifier.size(15.dp))
-                                Surface(color = pillColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                                Surface(color = pillColor.copy(alpha = 0.18f), shape = RoundedCornerShape(8.dp)) {
                                     Text(step.statusLabel, fontSize = 9.sp, color = pillColor, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                                 }
                             }
@@ -376,9 +378,9 @@ fun JobGradeResultModal(
 
                 // Kualitas Servis % + Glowing SEMPURNA! Stamp
                 Surface(
-                    color = Color(0xFFDBEAFE),
+                    color = Color(0xFF153466),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.2.dp, Color(0xFF93C5FD), RoundedCornerShape(14.dp))
+                    modifier = Modifier.fillMaxWidth().border(1.2.dp, NayrexCyanBright.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -388,29 +390,29 @@ fun JobGradeResultModal(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.Star, contentDescription = null, tint = NayrexStarAmber, modifier = Modifier.size(15.dp))
-                                Text("Kualitas Servis", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                                Text("Kualitas Servis", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFD6E6FA))
                             }
-                            Text("${result.averageScore}%", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
-                            Text("\"${result.customerFeedback}\"", fontSize = 10.sp, color = NayrexOsInkMuted, maxLines = 2)
+                            Text("${result.averageScore}%", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text("\"${result.customerFeedback}\"", fontSize = 10.sp, color = Color(0xFFCBD5E1), maxLines = 2)
                         }
                         Box(
                             modifier = Modifier
                                 .shadow(6.dp, RoundedCornerShape(12.dp), ambientColor = gradeColor, spotColor = gradeColor)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(gradeColor.copy(alpha = 0.16f))
+                                .background(gradeColor.copy(alpha = 0.22f))
                                 .border(2.5.dp, gradeColor, RoundedCornerShape(12.dp))
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            Text(stampLabel, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = gradeColor)
+                            Text(stampLabel, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                         }
                     }
                 }
 
                 // Bottom rewards bar
                 Surface(
-                    color = Color.White,
+                    color = Color(0xFF12274B),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -421,12 +423,12 @@ fun JobGradeResultModal(
                             if (result.isLearnMode) "Latihan Gratis" else formatRupiah(result.totalPay),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF15803D)
+                            color = Color(0xFF4ADE80)
                         )
-                        Text("•", color = Color(0xFFCBD5E1))
-                        Text("EXP +${result.xpGained}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexBlue)
-                        Text("•", color = Color(0xFFCBD5E1))
-                        Text("Router ×${result.usedRouters}  Kabel ×${result.usedCables}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NayrexOsInkMuted)
+                        Text("•", color = Color(0xFF64748B))
+                        Text("EXP +${result.xpGained}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexCyanBright)
+                        Text("•", color = Color(0xFF64748B))
+                        Text("Router ×${result.usedRouters}  Kabel ×${result.usedCables}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBD5E1))
                     }
                 }
             }

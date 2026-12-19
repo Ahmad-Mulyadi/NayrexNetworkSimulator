@@ -1153,7 +1153,8 @@ data class GameState(
     val cameraZoomPref: Float = 1.0f,
     val cameraYawPref: Float = 0f,
     val cameraPanXPref: Float = 0f,
-    val cameraPanZPref: Float = 0f
+    val cameraPanZPref: Float = 0f,
+    val isShopOpen: Boolean = true
 ) {
     val activeCustomersCount: Int get() = customers.count { it.status == CustomerStatus.ACTIVE || it.status == CustomerStatus.DUE_SOON }
     val usedBandwidthMbps: Int get() = customers.filter { it.status == CustomerStatus.ACTIVE || it.status == CustomerStatus.DUE_SOON }

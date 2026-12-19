@@ -49,7 +49,8 @@ enum class ActiveModal {
     INCOMING_CALL,
     WEDDING_CUTSCENE,
     SERVICE_NEGOTIATION,
-    EVENT_CHOICE
+    EVENT_CHOICE,
+    WORK_BOARD
 }
 
 data class PendingDerrexWalkRequest(
@@ -293,7 +294,8 @@ class GameViewModel(
             selectedStationId = selStation,
             bannerInstalled = st.eventPolicy.bannerInstalled,
             waitingRoutersCount = st.jobs.count { it.pickupMode == ServicePickupMode.DITINGGAL && it.status != JobStatus.COMPLETED },
-            waitingSeatLevel = st.waitingSeatLevel
+            waitingSeatLevel = st.waitingSeatLevel,
+            isShopOpen = st.isShopOpen
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RenderSceneSnapshot())
 
@@ -530,8 +532,21 @@ class GameViewModel(
                 }
             }
 
-            // Staff progression slowed by harsh weather
+            // Staff progression slowed by harsh weather + auto-pick Otomatis (null) jobs for idle techs
             val weatherEff = nextWeather.efficiencyMultiplier
+            for (i in updatedEmployees.indices) {
+                val emp = updatedEmployees[i]
+                if (emp.assignedJobId == null && (emp.role == EmployeeRole.INSTALL_TECH || emp.role == EmployeeRole.SERVICE_TECH)) {
+                    val autoIdx = updatedJobs.indexOfFirst {
+                        it.status != JobStatus.COMPLETED && !it.readyForPickup && it.assignedEmployeeId == null
+                    }
+                    if (autoIdx >= 0) {
+                        val pickedJob = updatedJobs[autoIdx]
+                        updatedEmployees[i] = emp.copy(assignedJobId = pickedJob.id)
+                        updatedJobs[autoIdx] = pickedJob.copy(assignedEmployeeId = emp.id, status = JobStatus.IN_PROGRESS)
+                    }
+                }
+            }
             for (i in updatedEmployees.indices) {
                 val emp = updatedEmployees[i]
                 val jobId = emp.assignedJobId ?: continue
@@ -710,10 +725,10 @@ class GameViewModel(
             NpcProfileSeed("Mas Tegar", false, NpcOutfitStyle.CASUAL, NpcAgeGroup.YOUNG, 1.02f)
         )
 
-        // Realistic arrival pacing: up to 5 active NPCs (2 queue + up to 3-5 seated overflow)
+        // Realistic arrival pacing: up to 5 active NPCs (2 queue + up to 3-5 seated overflow); paused when shop is TUTUP
         val maxActiveNpcs = (2 + maxSeats).coerceAtMost(6)
         npcSpawnCooldownTicks = (npcSpawnCooldownTicks - 1).coerceAtLeast(0)
-        if (npcSpawnCooldownTicks <= 0 && list.size < maxActiveNpcs && stNow.minuteOfDay < 16 * 60 + 45) {
+        if (stNow.isShopOpen && npcSpawnCooldownTicks <= 0 && list.size < maxActiveNpcs && stNow.minuteOfDay < 16 * 60 + 45) {
             if (Random.nextFloat() < 0.28f) {
                 npcSpawnCooldownTicks = Random.nextInt(26, 44)
             } else {
@@ -810,25 +825,38 @@ class GameViewModel(
 
             when (npc.state) {
                 NpcState.ARRIVING -> {
-                    val (nx, nz, reachedDoor) = movePointTowards(npc.x, npc.z, doorX + 0.08f, doorZ, 0.16f)
-                    if (nx >= doorX - 0.55f) doorNeedsOpen = true
-                    if (reachedDoor) {
-                        doorNeedsOpen = true
-                        val greet = if (!npc.isNanaySpecial) "Permisi, buka ya?" else ""
+                    if (!stNow.isShopOpen && !npc.isNanaySpecial) {
                         iterator.set(
                             npc.copy(
-                                x = nx,
-                                z = nz,
-                                yaw = 90f,
-                                walkPhase = npc.walkPhase + 0.6f,
-                                state = NpcState.ENTERING,
-                                isSpeaking = false,
-                                bubbleText = greet,
-                                bubbleTimerTicks = if (greet.isNotBlank()) 10 else 0
+                                state = NpcState.LEAVING,
+                                queueSlot = -1,
+                                yaw = 270f,
+                                bubbleText = "Oh, sudah tutup ya...",
+                                bubbleTimerTicks = 14,
+                                isSpeaking = false
                             )
                         )
                     } else {
-                        iterator.set(npc.copy(x = nx, z = nz, yaw = 90f, walkPhase = npc.walkPhase + 0.6f, isSpeaking = false))
+                        val (nx, nz, reachedDoor) = movePointTowards(npc.x, npc.z, doorX + 0.08f, doorZ, 0.16f)
+                        if (nx >= doorX - 0.55f) doorNeedsOpen = true
+                        if (reachedDoor) {
+                            doorNeedsOpen = true
+                            val greet = if (!npc.isNanaySpecial) "Permisi, buka ya?" else ""
+                            iterator.set(
+                                npc.copy(
+                                    x = nx,
+                                    z = nz,
+                                    yaw = 90f,
+                                    walkPhase = npc.walkPhase + 0.6f,
+                                    state = NpcState.ENTERING,
+                                    isSpeaking = false,
+                                    bubbleText = greet,
+                                    bubbleTimerTicks = if (greet.isNotBlank()) 12 else 0
+                                )
+                            )
+                        } else {
+                            iterator.set(npc.copy(x = nx, z = nz, yaw = 90f, walkPhase = npc.walkPhase + 0.6f, isSpeaking = false))
+                        }
                     }
                 }
                 NpcState.ENTERING -> {
@@ -1041,7 +1069,6 @@ class GameViewModel(
                             } else {
                                 "Halo kasir Nayrex! Saya ${npc.name}, mau bayar langganan WiFi bulan ini."
                             }
-                            postBanner("${npc.name} di Konter Kasir: $line")
                             if (_sceneMode.value == GameSceneMode.OFFICE_25D &&
                                 _activeModal.value == ActiveModal.NONE &&
                                 _activeDialogue.value == null &&
@@ -1073,10 +1100,7 @@ class GameViewModel(
                                 nextTicks % 24 == 0 -> "Mas, tolong layani dulu ya!"
                                 else -> npc.bubbleText.ifBlank { if (npc.intentRepair) "Mau servis router, bisa?" else "Mau bayar tagihan WiFi." }
                             }
-                            val bTimer = if (drained < 28 || nextTicks % 24 == 0 || npc.bubbleText.isBlank()) 18 else npc.bubbleTimerTicks
-                            if (nextTicks > 0 && nextTicks % 28 == 0) {
-                                postBanner("${npc.name} menunggu di Konter Kasir! Buka Kasir atau rekrut Admin Kasir.")
-                            }
+                            val bTimer = if (drained < 28 || nextTicks % 24 == 0 || npc.bubbleText.isBlank()) 20 else npc.bubbleTimerTicks
                             iterator.set(npc.copy(yaw = counterCustomerYaw, waitTicks = nextTicks, patience = drained, isSpeaking = true, bubbleText = bText, bubbleTimerTicks = bTimer))
                         } else if (!isPausedByBargain && nextTicks >= 10 && !npc.intentRepair) {
                             iterator.set(npc.copy(yaw = counterCustomerYaw, state = NpcState.TRANSACTION, waitTicks = 0, patience = drained, isSpeaking = false, bubbleText = "Terima kasih, saya bayar ya!", bubbleTimerTicks = 12))
@@ -1529,16 +1553,7 @@ class GameViewModel(
             }
             FurnitureType.REPAIR_BENCH, FurnitureType.LED_WORK_LAMP -> {
                 onTutorialObjectTapped("BENCH")
-                val pending = _gameState.value.jobs.firstOrNull { it.status != JobStatus.COMPLETED && it.assignedEmployeeId == null }
-                if (pending != null) {
-                    if (pending.type == JobType.SERVICE_REPAIR) {
-                        startOfficeBenchRepair(pending)
-                    } else {
-                        startFieldJob(pending)
-                    }
-                } else {
-                    postBanner("Meja Servis siap! Belum ada orderan servis/pemasangan menunggu.")
-                }
+                _activeModal.value = ActiveModal.WORK_BOARD
             }
             FurnitureType.CASHIER_COUNTER -> {
                 onTutorialObjectTapped("CASHIER")
@@ -2791,17 +2806,77 @@ class GameViewModel(
     fun assignJobToEmployee(jobId: String, employeeId: String) {
         audioManager.playSfx(SoundEffect.UI_CLICK)
         _gameState.update { st ->
+            val job = st.jobs.firstOrNull { it.id == jobId && it.status != JobStatus.COMPLETED } ?: return@update st
             val emp = st.employees.firstOrNull { it.id == employeeId } ?: return@update st
-            if (emp.assignedJobId != null) {
+            if (job.assignedEmployeeId == employeeId) return@update st
+            if (emp.assignedJobId != null && emp.assignedJobId != jobId) {
                 postBanner("${emp.name} sedang mengerjakan tugas lain.")
                 return@update st
             }
+            val prevWorkerId = job.assignedEmployeeId?.takeIf { it != "player" && it != employeeId }
+            val resetProg = prevWorkerId != null
+            val updatedEmps = st.employees.map { e ->
+                when (e.id) {
+                    employeeId -> e.copy(assignedJobId = jobId)
+                    prevWorkerId -> e.copy(assignedJobId = null)
+                    else -> e
+                }
+            }
+            val updatedJobs = st.jobs.map { j ->
+                if (j.id == jobId) {
+                    j.copy(
+                        assignedEmployeeId = employeeId,
+                        status = JobStatus.IN_PROGRESS,
+                        progress = if (resetProg) 0f else j.progress
+                    )
+                } else j
+            }
             st.copy(
-                jobs = st.jobs.map { if (it.id == jobId) it.copy(assignedEmployeeId = employeeId, status = JobStatus.IN_PROGRESS) else it },
-                employees = st.employees.map { if (it.id == employeeId) it.copy(assignedJobId = jobId) else it },
-                notifications = listOf("${emp.name} ditugaskan menangani pesanan!") + st.notifications.take(14)
+                jobs = updatedJobs,
+                employees = updatedEmps,
+                notifications = listOf("${emp.name} ditugaskan menangani ${job.customerName}!") + st.notifications.take(14)
             )
         }
+        autosaveNow(syncCloud = false)
+    }
+
+    fun assignJobAuto(jobId: String) {
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        _gameState.update { st ->
+            val job = st.jobs.firstOrNull { it.id == jobId && it.status != JobStatus.COMPLETED } ?: return@update st
+            if (job.assignedEmployeeId == null) return@update st
+            val prevWorkerId = job.assignedEmployeeId.takeIf { it != "player" }
+            st.copy(
+                jobs = st.jobs.map {
+                    if (it.id == jobId) it.copy(assignedEmployeeId = null, status = JobStatus.PENDING, progress = if (prevWorkerId != null) 0f else it.progress)
+                    else it
+                },
+                employees = st.employees.map {
+                    if (it.id == prevWorkerId) it.copy(assignedJobId = null) else it
+                },
+                notifications = listOf("Tugas ${job.customerName} diset ke Otomatis.") + st.notifications.take(14)
+            )
+        }
+        autosaveNow(syncCloud = false)
+    }
+
+    fun assignJobToPlayer(jobId: String) {
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        _gameState.update { st ->
+            val job = st.jobs.firstOrNull { it.id == jobId && it.status != JobStatus.COMPLETED } ?: return@update st
+            val prevWorkerId = job.assignedEmployeeId?.takeIf { it != "player" }
+            st.copy(
+                jobs = st.jobs.map {
+                    if (it.id == jobId) it.copy(assignedEmployeeId = "player", status = JobStatus.IN_PROGRESS, progress = if (prevWorkerId != null) 0f else it.progress)
+                    else it
+                },
+                employees = st.employees.map {
+                    if (it.id == prevWorkerId) it.copy(assignedJobId = null) else it
+                },
+                notifications = listOf("Tugas ${job.customerName} diambil alih oleh kamu.") + st.notifications.take(14)
+            )
+        }
+        autosaveNow(syncCloud = false)
     }
 
     fun buyOfficeUpgrade() {
@@ -3419,6 +3494,21 @@ class GameViewModel(
             }
         }
         persistCameraPrefs()
+    }
+
+    fun toggleShopOpen() {
+        audioManager.playSfx(SoundEffect.UI_CLICK)
+        val nextOpen = !_gameState.value.isShopOpen
+        _gameState.update { st ->
+            st.copy(
+                isShopOpen = nextOpen,
+                notifications = listOf(
+                    if (nextOpen) "Toko BUKA: mulai menerima pelanggan."
+                    else "Toko TUTUP: tidak menerima pelanggan baru."
+                ) + st.notifications.take(15)
+            )
+        }
+        postBanner(if (nextOpen) "Toko BUKA" else "Toko TUTUP")
     }
 
     // --- BARGAINING & DITUNGGU / DITINGGAL SERVICE PICKUP ---

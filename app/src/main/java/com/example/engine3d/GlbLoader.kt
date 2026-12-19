@@ -291,7 +291,7 @@ object GlbLoader {
                 val outUv = FloatArray(outVertCount * 2)
                 val outJoints = if (hasSkinAttrs) IntArray(outVertCount * 4) else null
                 val outWeights = if (hasSkinAttrs) FloatArray(outVertCount * 4) else null
-                val outZones = if (hasSkinAttrs && skin != null) Array(outVertCount) { BodyPartZone.TORSO_SHIRT } else null
+                val outZones = if (hasSkinAttrs) Array(outVertCount) { BodyPartZone.TORSO_SHIRT } else null
 
                 var sMinX = Float.POSITIVE_INFINITY
                 var sMinY = Float.POSITIVE_INFINITY
@@ -358,7 +358,7 @@ object GlbLoader {
                         outWeights[i * 4] = w0; outWeights[i * 4 + 1] = w1
                         outWeights[i * 4 + 2] = w2; outWeights[i * 4 + 3] = w3
 
-                        if (outZones != null && skin != null) {
+                        if (outZones != null) {
                             // Find dominant joint name for material zone assignment
                             var domJ = j0; var domW = w0
                             if (w1 > domW) { domW = w1; domJ = j1 }

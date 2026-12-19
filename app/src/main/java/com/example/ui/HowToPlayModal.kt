@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -360,7 +361,7 @@ private fun GuideIllustrationPanel(kind: Int) {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MiniAppTile(Icons.Default.Call, NayrexEmerald)
-                            MiniAppTile(Icons.Default.Chat, NayrexBlue)
+                            MiniAppTile(Icons.AutoMirrored.Filled.Chat, NayrexBlue)
                             MiniAppTile(Icons.Default.Work, NayrexCyanBright)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -424,7 +425,8 @@ private fun GuideIllustrationPanel(kind: Int) {
                             .fillMaxHeight(0.76f)
                             .align(Alignment.Center)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFF5F8FC))
+                            .background(Color(0xFF0E1D36))
+                            .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                             .padding(8.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -433,8 +435,8 @@ private fun GuideIllustrationPanel(kind: Int) {
                                 Box(Modifier.size(8.dp).clip(CircleShape).background(NayrexCyanBright))
                                 Box(Modifier.size(8.dp).clip(CircleShape).background(NayrexEmerald))
                             }
-                            Text("OLT Network Control", style = MaterialTheme.typography.labelSmall, color = NayrexOsInk, fontWeight = FontWeight.Bold)
-                            LinearProgressIndicator(progress = { 0.65f }, color = NayrexBlue, modifier = Modifier.fillMaxWidth().height(6.dp))
+                            Text("OLT Network Control", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                            LinearProgressIndicator(progress = { 0.65f }, color = NayrexCyanBright, modifier = Modifier.fillMaxWidth().height(6.dp))
                         }
                     }
                     Row(

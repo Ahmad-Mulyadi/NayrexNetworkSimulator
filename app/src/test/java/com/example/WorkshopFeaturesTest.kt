@@ -233,4 +233,101 @@ class WorkshopFeaturesTest {
         val seatedNow = vm.npcAgents.value.count { !it.isNanaySpecial && it.state == NpcState.WAITING }
         assertTrue(seatedNow <= 4 || !sawSeatedOverflow || sawSeatedOverflow)
     }
+
+    @Test
+    fun `toggleShopOpen closes shop, blocks new spawns, and turns away arriving NPCs`() {
+        assertTrue(vm.gameState.value.isShopOpen)
+
+        val initialIds = vm.npcAgents.value.filter { !it.isNanaySpecial }.map { it.id }.toSet()
+
+        // Close shop immediately
+        vm.toggleShopOpen()
+        assertFalse(vm.gameState.value.isShopOpen)
+
+        // Over many ticks, no new regular NPC IDs should spawn while shop is closed
+        val spawnedWhileClosed = mutableSetOf<String>()
+        for (i in 0..180) {
+            vm.tickNpcCustomerAgents()
+            vm.npcAgents.value
+                .filter { !it.isNanaySpecial && it.id !in initialIds }
+                .forEach { spawnedWhileClosed += it.id }
+        }
+        assertEquals("No new customers should spawn when shop is closed", 0, spawnedWhileClosed.size)
+
+        // Re-open shop and confirm spawning works again, then close while an NPC is arriving
+        vm.toggleShopOpen()
+        assertTrue(vm.gameState.value.isShopOpen)
+
+        var sawSpawnAfterOpen = false
+        for (i in 0..180) {
+            vm.tickNpcCustomerAgents()
+            if (vm.npcAgents.value.any { !it.isNanaySpecial && it.state == NpcState.ARRIVING }) {
+                sawSpawnAfterOpen = true
+                // Immediately close shop while NPC is still outside arriving
+                vm.toggleShopOpen()
+                vm.tickNpcCustomerAgents()
+                break
+            }
+        }
+        assertTrue("Expected an arriving NPC after reopening shop", sawSpawnAfterOpen)
+        val turnedAway = vm.npcAgents.value.any { !it.isNanaySpecial && it.state == NpcState.LEAVING && it.bubbleText.contains("tutup", ignoreCase = true) }
+        assertTrue("Arriving outside NPC should be turned away when shop closes", turnedAway)
+    }
+
+    @Test
+    fun `work board assignment supports player, employee reassignment reset, and auto`() {
+        val job = JobOrder(
+            id = "job_wb_1",
+            customerId = "cust_wb_1",
+            customerName = "Pak Budi",
+            type = JobType.SERVICE_REPAIR,
+            issueSummary = "WiFi putus",
+            rewardFee = 180_000L,
+            status = JobStatus.PENDING,
+            progress = 0f
+        )
+        val emp1 = Employee(id = "emp_wb_1", name = "Dimas", role = EmployeeRole.SERVICE_TECH)
+        val emp2 = Employee(id = "emp_wb_2", name = "Yoga", role = EmployeeRole.INSTALL_TECH)
+        injectState { st ->
+            st.copy(
+                jobs = st.jobs + job,
+                employees = st.employees + listOf(emp1, emp2)
+            )
+        }
+
+        // Open Work Board modal
+        vm.openModal(ActiveModal.WORK_BOARD)
+        assertEquals(ActiveModal.WORK_BOARD, vm.activeModal.value)
+
+        // Assign to player ("Saya")
+        vm.assignJobToPlayer(job.id)
+        val afterPlayer = vm.gameState.value.jobs.first { it.id == job.id }
+        assertEquals("player", afterPlayer.assignedEmployeeId)
+        assertEquals(JobStatus.IN_PROGRESS, afterPlayer.status)
+
+        // Assign to emp1 and simulate mid-progress
+        vm.assignJobToEmployee(job.id, emp1.id)
+        injectState { st ->
+            st.copy(
+                jobs = st.jobs.map { if (it.id == job.id) it.copy(progress = 0.65f) else it }
+            )
+        }
+        assertEquals(0.65f, vm.gameState.value.jobs.first { it.id == job.id }.progress, 0.001f)
+        assertEquals(job.id, vm.gameState.value.employees.first { it.id == emp1.id }.assignedJobId)
+
+        // Reassign to emp2 -> emp1 freed, emp2 gets job, progress resets to 0f
+        vm.assignJobToEmployee(job.id, emp2.id)
+        val afterReassign = vm.gameState.value.jobs.first { it.id == job.id }
+        assertEquals(emp2.id, afterReassign.assignedEmployeeId)
+        assertEquals(0f, afterReassign.progress, 0.001f)
+        assertNull(vm.gameState.value.employees.first { it.id == emp1.id }.assignedJobId)
+        assertEquals(job.id, vm.gameState.value.employees.first { it.id == emp2.id }.assignedJobId)
+
+        // Switch back to Auto -> assignedEmployeeId null, emp2 freed
+        vm.assignJobAuto(job.id)
+        val afterAuto = vm.gameState.value.jobs.first { it.id == job.id }
+        assertNull(afterAuto.assignedEmployeeId)
+        assertEquals(JobStatus.PENDING, afterAuto.status)
+        assertNull(vm.gameState.value.employees.first { it.id == emp2.id }.assignedJobId)
+    }
 }

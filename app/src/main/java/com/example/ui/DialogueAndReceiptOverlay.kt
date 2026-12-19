@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -345,9 +346,11 @@ fun PauseMenuModal(
                     )
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(NayrexNavyElevated)
+                            .background(Brush.verticalGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C))))
+                            .border(2.dp, Color(0xFFFFD4D4), CircleShape)
                             .clickable(onClick = onResume)
                             .testTag("pause_close_button"),
                         contentAlignment = Alignment.Center
@@ -465,23 +468,23 @@ fun BukuKasModal(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BukuKasStatCard(Icons.Default.MonetizationOn, Color(0xFFF59E0B), "Kas Awal Hari", formatRupiah(state.openingBalanceToday), NayrexDeepNavy, Modifier.weight(1f))
-            BukuKasStatCard(Icons.Default.ArrowUpward, Color(0xFF16A34A), "Uang Masuk", formatRupiah(cashIn), Color(0xFF15803D), Modifier.weight(1f))
-            BukuKasStatCard(Icons.Default.ArrowDownward, Color(0xFFDC2626), "Uang Keluar", "-${formatRupiah(cashOut)}", Color(0xFFB91C1C), Modifier.weight(1f))
-            BukuKasStatCard(Icons.Default.AccountBalanceWallet, NayrexBlue, "Kas Akhir Hari", formatRupiah(endCash), NayrexDeepNavy, Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.MonetizationOn, Color(0xFFFBBF24), "Kas Awal Hari", formatRupiah(state.openingBalanceToday), Color.White, Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.ArrowUpward, Color(0xFF4ADE80), "Uang Masuk", formatRupiah(cashIn), Color(0xFF4ADE80), Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.ArrowDownward, Color(0xFFF87171), "Uang Keluar", "-${formatRupiah(cashOut)}", Color(0xFFF87171), Modifier.weight(1f))
+            BukuKasStatCard(Icons.Default.AccountBalanceWallet, NayrexCyanBright, "Kas Akhir Hari", formatRupiah(endCash), Color.White, Modifier.weight(1f))
 
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 availableDays.forEach { d ->
                     val sel = d == selectedDay
                     Surface(
-                        color = if (sel) NayrexCtaGoldMid else Color.White,
+                        color = if (sel) NayrexCtaGoldMid else Color(0xFF142B52),
                         shape = RoundedCornerShape(10.dp),
                         shadowElevation = if (sel) 4.dp else 1.dp,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .border(
                                 1.5.dp,
-                                if (sel) Color(0xFFFFF3B0) else Color(0xFFCBD5E1),
+                                if (sel) Color(0xFFFFF3B0) else Color(0xFF3B82F6).copy(alpha = 0.65f),
                                 RoundedCornerShape(10.dp)
                             )
                             .clickable { selectedDay = d }
@@ -490,7 +493,7 @@ fun BukuKasModal(
                         Text(
                             "Hari $d",
                             fontSize = 11.sp,
-                            color = if (sel) NayrexCtaGoldInk else NayrexDeepNavy,
+                            color = if (sel) NayrexCtaGoldInk else Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
                         )
@@ -501,14 +504,14 @@ fun BukuKasModal(
 
         Spacer(Modifier.height(10.dp))
 
-        // Striped ledger table with deep blue header matching mockup
+        // Striped dark navy ledger table with glossy blue header
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.White)
-                .border(1.5.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                .background(Color(0xFF0C1E3B))
+                .border(1.5.dp, Color(0xFF3B82F6).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
         ) {
             Row(
                 modifier = Modifier
@@ -528,12 +531,12 @@ fun BukuKasModal(
                 if (dayTx.isEmpty()) {
                     item {
                         Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                            Text("Belum ada catatan transaksi untuk Hari $selectedDay.", color = NayrexOsInkMuted, fontSize = 12.sp)
+                            Text("Belum ada catatan transaksi untuk Hari $selectedDay.", color = Color(0xFF9EC3F2), fontSize = 12.sp)
                         }
                     }
                 }
                 itemsIndexed(dayTx, key = { idx, tx -> "${idx}_${tx.id}" }) { idx, tx ->
-                    val rowBg = if (idx % 2 == 0) Color.White else Color(0xFFEFF6FF)
+                    val rowBg = if (idx % 2 == 0) Color(0xFF0E2242) else Color(0xFF132C54)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -542,11 +545,11 @@ fun BukuKasModal(
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(tx.timeLabel, fontSize = 11.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
+                        Text(tx.timeLabel, fontSize = 11.sp, color = Color(0xFF9EC3F2), fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
                         Text(
                             "${tx.customerName} (${tx.txCode})",
                             fontSize = 11.sp,
-                            color = NayrexDeepNavy,
+                            color = Color.White,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             modifier = Modifier.weight(1f)
@@ -568,14 +571,14 @@ fun BukuKasModal(
                         Text(
                             text = if (tx.isExpense) "-${formatRupiah(tx.amount)}" else "+${formatRupiah(tx.amount)}",
                             fontSize = 11.sp,
-                            color = if (tx.isExpense) Color(0xFFB91C1C) else Color(0xFF15803D),
+                            color = if (tx.isExpense) Color(0xFFF87171) else Color(0xFF4ADE80),
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.width(120.dp)
                         )
                         Text(
                             text = formatRupiah(tx.runningBalance.takeIf { it > 0 } ?: state.balance),
                             fontSize = 11.sp,
-                            color = NayrexDeepNavy,
+                            color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.width(116.dp)
                         )
@@ -589,16 +592,17 @@ fun BukuKasModal(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFDBEAFE))
+                .background(Color(0xFF142D57))
+                .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Default.Info, contentDescription = null, tint = NayrexBlue, modifier = Modifier.size(14.dp))
+            Icon(Icons.Default.Info, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(14.dp))
             Text(
                 "Catatan kas di atas merupakan transaksi hari ke-$selectedDay. Ketuk baris untuk melihat struk.",
                 fontSize = 10.sp,
-                color = NayrexDeepNavy,
+                color = Color(0xFFD6E6FA),
                 fontWeight = FontWeight.Medium
             )
         }
@@ -615,10 +619,10 @@ private fun BukuKasStatCard(
     modifier: Modifier
 ) {
     Surface(
-        color = Color.White,
+        color = Color(0xFF132A52),
         shape = RoundedCornerShape(12.dp),
         shadowElevation = 2.dp,
-        modifier = modifier.border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+        modifier = modifier.border(1.2.dp, Color(0xFF3B82F6).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
@@ -627,7 +631,7 @@ private fun BukuKasStatCard(
         ) {
             Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
             Column {
-                Text(label, fontSize = 9.sp, color = NayrexOsInkMuted, maxLines = 1)
+                Text(label, fontSize = 9.sp, color = Color(0xFF9EC3F2), maxLines = 1)
                 Text(value, fontSize = 11.sp, color = valueColor, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
         }
@@ -726,19 +730,11 @@ fun UpgradeBoardModal(
             }
 
             Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(
-                    onClick = { vm.cycleWallTheme() },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Cat Dinding", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall)
-                }
-                OutlinedButton(
-                    onClick = { vm.openModal(ActiveModal.FURNITURE_EDITOR) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Tata Ruang", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall)
-                }
+            OutlinedButton(
+                onClick = { vm.cycleWallTheme() },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text("Cat Dinding", color = NayrexCyanBright, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -1405,7 +1401,7 @@ fun CashierOverlay(
             Column(modifier = Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 counterWaiter?.let { waiter ->
                     Surface(
-                        color = Color(0xFFFFFBEB),
+                        color = Color(0xFF1D2D4E),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1423,18 +1419,18 @@ fun CashierOverlay(
                                         .background(NayrexCtaGoldMid.copy(alpha = 0.25f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = NayrexCtaGoldInk, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.Person, contentDescription = null, tint = NayrexCtaGoldTop, modifier = Modifier.size(20.dp))
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         "${waiter.name} (Antrian Slot ${if (waiter.queueSlot >= 0) waiter.queueSlot + 1 else 1})",
-                                        color = NayrexDeepNavy,
+                                        color = Color.White,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 12.sp
                                     )
                                     Text(
                                         "${if (waiter.intentRepair) "Servis Router" else "Bayar Tagihan"} • ${formatRupiah(waiter.amountDue)} • Sabar ${waiter.patience}%",
-                                        color = Color(0xFFB45309),
+                                        color = NayrexCtaGoldTop,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1464,14 +1460,14 @@ fun CashierOverlay(
 
                 // Ready-for-pickup DITINGGAL routers
                 if (readyPickups.isNotEmpty()) {
-                    Text("Router Siap Diambil (${readyPickups.size})", fontSize = 12.sp, color = Color(0xFF15803D), fontWeight = FontWeight.ExtraBold)
+                    Text("Router Siap Diambil (${readyPickups.size})", fontSize = 12.sp, color = Color(0xFF4ADE80), fontWeight = FontWeight.ExtraBold)
                     readyPickups.take(2).forEach { job ->
                         Surface(
-                            color = Color(0xFFDCFCE7),
+                            color = Color(0xFF0E3228),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.5.dp, Color(0xFF16A34A), RoundedCornerShape(10.dp))
+                                .border(1.5.dp, Color(0xFF22C55E), RoundedCornerShape(10.dp))
                         ) {
                             Row(
                                 modifier = Modifier.padding(9.dp),
@@ -1479,12 +1475,12 @@ fun CashierOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(job.customerName, color = NayrexDeepNavy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("Siap diambil H-${job.pickupScheduledDay} • ${formatRupiah(job.effectiveFee)}", color = Color(0xFF166534), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(job.customerName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("Siap diambil H-${job.pickupScheduledDay} • ${formatRupiah(job.effectiveFee)}", color = Color(0xFF86EFAC), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Button(
                                     onClick = { onHandoverPickup(job.id) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D), contentColor = Color.White),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier.minimumInteractiveComponentSize().testTag("handover_pickup_${job.id}")
                                 ) {
@@ -1495,19 +1491,19 @@ fun CashierOverlay(
                     }
                 }
 
-                Text("Pembayaran Tagihan (Cash / QRIS)", fontSize = 12.sp, color = NayrexDeepNavy, fontWeight = FontWeight.ExtraBold)
+                Text("Pembayaran Tagihan (Cash / QRIS)", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(PaymentMethod.CASH to "Tunai (Cash)", PaymentMethod.QRIS to "QRIS Nayrex").forEach { (m, label) ->
                         val active = selectedMethod == m
                         Surface(
-                            color = if (active) NayrexBlue else Color.White,
+                            color = if (active) NayrexBlue else Color(0xFF142B52),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .border(1.5.dp, if (active) NayrexCyanBright else Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                .border(1.5.dp, if (active) NayrexCyanBright else Color(0xFF3B82F6).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                                 .clickable { selectedMethod = m }
                         ) {
-                            Text(label, color = if (active) Color.White else NayrexDeepNavy, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
                 }
@@ -1515,8 +1511,14 @@ fun CashierOverlay(
                     OutlinedTextField(
                         value = cashGivenInput,
                         onValueChange = { cashGivenInput = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Uang Diterima", fontSize = 11.sp) },
+                        label = { Text("Uang Diterima", fontSize = 11.sp, color = Color(0xFF9EC3F2)) },
                         singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = NayrexCyanBright,
+                            unfocusedBorderColor = Color(0xFF3B82F6).copy(alpha = 0.6f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1524,26 +1526,26 @@ fun CashierOverlay(
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     if (unpaidCustomers.isEmpty()) {
                         item {
-                            Text("Semua tagihan pelanggan sudah lunas!", color = Color(0xFF15803D), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                            Text("Semua tagihan pelanggan sudah lunas!", color = Color(0xFF4ADE80), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                         }
                     }
                     itemsIndexed(unpaidCustomers, key = { idx, cust -> "${idx}_${cust.id}" }) { _, cust ->
                         val cashNum = cashGivenInput.toLongOrNull() ?: cust.monthlyFee
                         val change = (cashNum - cust.monthlyFee).coerceAtLeast(0L)
                         Surface(
-                            color = Color.White,
+                            color = Color(0xFF132A52),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(10.dp))
+                            modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                         ) {
                             Row(
                                 modifier = Modifier.padding(9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(cust.name, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, fontSize = 12.sp)
-                                    Text("Tagihan: ${formatRupiah(cust.monthlyFee)}", color = NayrexBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(cust.name, fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 12.sp)
+                                    Text("Tagihan: ${formatRupiah(cust.monthlyFee)}", color = NayrexCyanBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     if (selectedMethod == PaymentMethod.CASH && cashGivenInput.isNotBlank()) {
-                                        Text("Kembalian: ${formatRupiah(change)}", color = Color(0xFF15803D), fontSize = 10.sp)
+                                        Text("Kembalian: ${formatRupiah(change)}", color = Color(0xFF4ADE80), fontSize = 10.sp)
                                     }
                                 }
                                 Button(
@@ -1559,18 +1561,18 @@ fun CashierOverlay(
             }
 
             Column(modifier = Modifier.weight(0.95f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Verifikasi Transfer & Struk", fontSize = 12.sp, color = NayrexDeepNavy, fontWeight = FontWeight.ExtraBold)
+                Text("Verifikasi Transfer & Struk", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     itemsIndexed(pendingTransfers, key = { idx, tx -> "${idx}_pend_${tx.id}" }) { _, tx ->
                         Surface(
-                            color = Color(0xFFDBEAFE),
+                            color = Color(0xFF153466),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().border(1.5.dp, NayrexBlue, RoundedCornerShape(10.dp))
+                            modifier = Modifier.fillMaxWidth().border(1.5.dp, NayrexCyanBright, RoundedCornerShape(10.dp))
                         ) {
                             Row(modifier = Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${tx.customerName} (${tx.txCode})", fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, fontSize = 11.sp)
-                                    Text("${formatRupiah(tx.amount)} • ${tx.packageName}", color = NayrexBlue, fontSize = 10.sp)
+                                    Text("${tx.customerName} (${tx.txCode})", fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 11.sp)
+                                    Text("${formatRupiah(tx.amount)} • ${tx.packageName}", color = NayrexCyanBright, fontSize = 10.sp)
                                 }
                                 Button(
                                     onClick = { onVerifyTransfer(tx.id) },
@@ -1583,19 +1585,19 @@ fun CashierOverlay(
                     }
                     itemsIndexed(state.transactions.filter { it.isVerified }.take(8), key = { idx, tx -> "${idx}_ver_${tx.id}" }) { _, tx ->
                         Surface(
-                            color = Color.White,
+                            color = Color(0xFF12274B),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                                 .clickable { onOpenReceipt(tx) }
                         ) {
                             Row(modifier = Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${tx.txCode} — ${tx.customerName}", color = NayrexDeepNavy, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    Text("${formatRupiah(tx.amount)} • ${tx.method.label}", color = if (tx.isExpense) Color(0xFFB91C1C) else Color(0xFF15803D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${tx.txCode} — ${tx.customerName}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("${formatRupiah(tx.amount)} • ${tx.method.label}", color = if (tx.isExpense) Color(0xFFF87171) else Color(0xFF4ADE80), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Lihat Struk", tint = NayrexBlue)
+                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Lihat Struk", tint = NayrexCyanBright)
                             }
                         }
                     }
@@ -1785,41 +1787,41 @@ fun EndOfDayReportModal(
         ) {
             // LEFT COLUMN: List of services completed today
             Surface(
-                color = Color.White,
+                color = Color(0xFF12274B),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(0.32f).fillMaxHeight().border(1.2.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                modifier = Modifier.weight(0.32f).fillMaxHeight().border(1.2.dp, Color(0xFF3B82F6).copy(alpha = 0.6f), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Aktivitas Hari Ini", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
-                    HorizontalDivider(color = Color(0xFFE2E8F0))
+                    Text("Aktivitas Hari Ini", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    HorizontalDivider(color = Color(0xFF284775))
                     if (todayTx.isEmpty()) {
-                        Text("Belum ada pemasukan hari ini.", fontSize = 11.sp, color = NayrexOsInkMuted)
+                        Text("Belum ada pemasukan hari ini.", fontSize = 11.sp, color = Color(0xFF9EC3F2))
                     } else {
                         todayTx.forEach { tx ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF1F5F9))
+                                    .background(Color(0xFF18335E))
                                     .padding(horizontal = 8.dp, vertical = 5.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(tx.customerName, fontSize = 10.sp, color = NayrexDeepNavy, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                                Text("+${formatRupiah(tx.amount)}", fontSize = 9.sp, color = Color(0xFF15803D), fontWeight = FontWeight.ExtraBold)
+                                Text(tx.customerName, fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("+${formatRupiah(tx.amount)}", fontSize = 9.sp, color = Color(0xFF4ADE80), fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
                     Spacer(Modifier.weight(1f))
                     Surface(
-                        color = Color(0xFFFEF2F2),
+                        color = Color(0xFF3F1D2B),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     ) {
                         Text(
                             "Pelanggan pergi marah: ${state.angryWalkOutsCount}",
                             fontSize = 10.sp,
-                            color = Color(0xFFB91C1C),
+                            color = Color(0xFFFCA5A5),
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
@@ -1827,12 +1829,12 @@ fun EndOfDayReportModal(
                 }
             }
 
-            // CENTER COLUMN: Crisp White Paper Receipt with Shimmering N Emblem + Red LUNAS Stamp + Barcode
+            // CENTER COLUMN: Dark Slate Digital Receipt with Shimmering N Emblem + Red LUNAS Stamp + Barcode
             Surface(
-                color = Color.White,
+                color = Color(0xFF0E1F3D),
                 shape = RoundedCornerShape(14.dp),
                 shadowElevation = 6.dp,
-                modifier = Modifier.weight(0.36f).fillMaxHeight().border(1.5.dp, Color(0xFF93C5FD), RoundedCornerShape(14.dp))
+                modifier = Modifier.weight(0.36f).fillMaxHeight().border(1.5.dp, NayrexCyanBright.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1841,46 +1843,46 @@ fun EndOfDayReportModal(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                         NayrexShimmerEmblem(size = 42.dp)
-                        Text("NAYREX NETWORK", fontSize = 13.sp, color = NayrexDeepNavy, fontWeight = FontWeight.ExtraBold)
-                        Text("STRUK HARIAN • HARI ${summary.day}", fontSize = 9.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.Bold)
-                        HorizontalDivider(color = Color(0xFFCBD5E1))
-                        EodReceiptLine("Pendapatan Servis", formatRupiah(summary.serviceRevenue), Color(0xFF15803D))
-                        EodReceiptLine("Langganan & Kasir", formatRupiah(summary.subscriptionRevenue), Color(0xFF15803D))
-                        EodReceiptLine("Belanja Stok", "-${formatRupiah(summary.stockExpense)}", Color(0xFFB91C1C))
-                        EodReceiptLine("Gaji & Operasional", "-${formatRupiah(summary.staffAndPayrollExpense + summary.billsAndTaxExpense)}", Color(0xFFB91C1C))
+                        Text("NAYREX NETWORK", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        Text("STRUK HARIAN • HARI ${summary.day}", fontSize = 9.sp, color = Color(0xFF9EC3F2), fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = Color(0xFF284775))
+                        EodReceiptLine("Pendapatan Servis", formatRupiah(summary.serviceRevenue), Color(0xFF4ADE80))
+                        EodReceiptLine("Langganan & Kasir", formatRupiah(summary.subscriptionRevenue), Color(0xFF4ADE80))
+                        EodReceiptLine("Belanja Stok", "-${formatRupiah(summary.stockExpense)}", Color(0xFFF87171))
+                        EodReceiptLine("Gaji & Operasional", "-${formatRupiah(summary.staffAndPayrollExpense + summary.billsAndTaxExpense)}", Color(0xFFF87171))
                         if (summary.overtimeCost > 0L) {
-                            EodReceiptLine("Upah Lembur", "-${formatRupiah(summary.overtimeCost)}", Color(0xFFB91C1C))
+                            EodReceiptLine("Upah Lembur", "-${formatRupiah(summary.overtimeCost)}", Color(0xFFF87171))
                         }
-                        HorizontalDivider(color = Color(0xFFCBD5E1))
+                        HorizontalDivider(color = Color(0xFF284775))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text(if (isProfit) "LABA BERSIH" else "RUGI BERSIH", fontSize = 10.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.ExtraBold)
+                                Text(if (isProfit) "LABA BERSIH" else "RUGI BERSIH", fontSize = 10.sp, color = Color(0xFF9EC3F2), fontWeight = FontWeight.ExtraBold)
                                 Text(
                                     if (isProfit) "+${formatRupiah(netProfit)}" else "-${formatRupiah(kotlin.math.abs(netProfit))}",
                                     fontSize = 14.sp,
-                                    color = if (isProfit) Color(0xFF15803D) else Color(0xFFB91C1C),
+                                    color = if (isProfit) Color(0xFF4ADE80) else Color(0xFFF87171),
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .rotate(-9f)
-                                    .border(2.dp, Color(0xFFDC2626), RoundedCornerShape(6.dp))
-                                    .background(Color(0x18DC2626), RoundedCornerShape(6.dp))
+                                    .border(2.dp, Color(0xFFEF4444), RoundedCornerShape(6.dp))
+                                    .background(Color(0x28EF4444), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text(if (isProfit) "LUNAS" else "DEFISIT", color = Color(0xFFDC2626), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(if (isProfit) "LUNAS" else "DEFISIT", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         ReceiptBarcode(seed = summary.day * 37 + summary.jobsCompleted * 13)
-                        Text("No. NRX-00${summary.day}", fontSize = 9.sp, color = NayrexOsInkMuted)
+                        Text("No. NRX-00${summary.day}", fontSize = 9.sp, color = Color(0xFF9EC3F2))
                     }
                 }
             }
@@ -1892,41 +1894,41 @@ fun EndOfDayReportModal(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        EodLightTile("Selesai", "${summary.jobsCompleted}", NayrexBlue, Modifier.weight(1f))
-                        EodLightTile("Tunda", "${summary.jobsPending}", Color(0xFFD97706), Modifier.weight(1f))
-                        EodLightTile("Nilai S", "${summary.perfectJobsToday}", Color(0xFF16A34A), Modifier.weight(1f))
+                        EodLightTile("Selesai", "${summary.jobsCompleted}", NayrexCyanBright, Modifier.weight(1f))
+                        EodLightTile("Tunda", "${summary.jobsPending}", Color(0xFFFBBF24), Modifier.weight(1f))
+                        EodLightTile("Nilai S", "${summary.perfectJobsToday}", Color(0xFF4ADE80), Modifier.weight(1f))
                     }
 
                     Surface(
-                        color = Color.White,
+                        color = Color(0xFF12274B),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Rating Pelanggan ($ratingText)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NayrexDeepNavy)
+                            Text("Rating Pelanggan ($ratingText)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 for (s in 1..5) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = if (s <= litStars) NayrexStarAmber else Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Star, contentDescription = null, tint = if (s <= litStars) NayrexStarAmber else Color(0xFF33476A), modifier = Modifier.size(16.dp))
                                 }
                             }
-                            Text("Reputasi: ${state.reputationTierLabel} (${state.reputation}%)", fontSize = 10.sp, color = NayrexBlue, fontWeight = FontWeight.Bold)
+                            Text("Reputasi: ${state.reputationTierLabel} (${state.reputation}%)", fontSize = 10.sp, color = NayrexCyanBright, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     Surface(
-                        color = Color.White,
+                        color = Color(0xFF12274B),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Level ${state.companyLevelRank}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
-                                Text("+${summary.xpGainedToday} XP", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF15803D))
+                                Text("Level ${state.companyLevelRank}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                Text("+${summary.xpGainedToday} XP", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF4ADE80))
                             }
                             LinearProgressIndicator(
                                 progress = { xpFrac },
                                 color = NayrexCtaGoldMid,
-                                trackColor = Color(0xFFE2E8F0),
+                                trackColor = Color(0xFF233C66),
                                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
                             )
                         }
@@ -1939,19 +1941,19 @@ fun EndOfDayReportModal(
                             onClick = onOpenBukuKas,
                             modifier = Modifier.weight(1f).testTag("eod_bukukas_button"),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-                        ) { Text("Buku Kas", color = NayrexDeepNavy, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                        ) { Text("Buku Kas", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
 
                         if (!state.overtimeActive && state.minuteOfDay < 21 * 60) {
                             OutlinedButton(
                                 onClick = onOvertime,
                                 modifier = Modifier.weight(1f).testTag("overtime_button"),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-                            ) { Text("Lembur", color = Color(0xFFD97706), fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                            ) { Text("Lembur", color = NayrexCtaGoldTop, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
                         }
                     }
                     NayrexGoldButton(
                         text = "Lanjut Hari ${summary.day + 1}",
-                        leadingIcon = Icons.Default.ArrowForward,
+                        leadingIcon = Icons.AutoMirrored.Filled.ArrowForward,
                         testTag = "end_day_button",
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                         onClick = onEndDay
@@ -1965,7 +1967,7 @@ fun EndOfDayReportModal(
 @Composable
 private fun EodReceiptLine(label: String, value: String, color: Color) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontSize = 10.sp, color = NayrexOsInkMuted)
+        Text(label, fontSize = 10.sp, color = Color(0xFFCBD5E1))
         Text(value, fontSize = 10.sp, color = color, fontWeight = FontWeight.Bold)
     }
 }
@@ -1973,13 +1975,13 @@ private fun EodReceiptLine(label: String, value: String, color: Color) {
 @Composable
 private fun EodLightTile(label: String, value: String, color: Color, modifier: Modifier) {
     Surface(
-        color = Color.White,
+        color = Color(0xFF12274B),
         shape = RoundedCornerShape(10.dp),
-        modifier = modifier.border(1.2.dp, color.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+        modifier = modifier.border(1.2.dp, color.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, fontSize = 16.sp, color = color, fontWeight = FontWeight.ExtraBold)
-            Text(label, fontSize = 9.sp, color = NayrexOsInkMuted, fontWeight = FontWeight.Bold)
+            Text(label, fontSize = 9.sp, color = Color(0xFF9EC3F2), fontWeight = FontWeight.Bold)
         }
     }
 }

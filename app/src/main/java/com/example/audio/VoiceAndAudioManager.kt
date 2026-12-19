@@ -4,11 +4,13 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -482,7 +484,7 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
                     playTone(880.0, 140, vol * 0.45f)
                 }
                 SoundEffect.DOOR_CHIME -> {
-                    playDoorBellChime(vol * 0.55f)
+                    playDoorBellMp3(vol * 0.85f)
                 }
                 SoundEffect.THUNDER -> {
                     playNoiseBurst(540, vol * 0.55f, lowPass = 0.94)
@@ -667,9 +669,70 @@ class VoiceAndAudioManager(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
+    @Volatile
+    private var activeDoorBellPlayer: MediaPlayer? = null
+
+    private fun playDoorBellMp3(gain: Float) {
+        if (released) return
+        try {
+            activeDoorBellPlayer?.let { prev ->
+                try {
+                    if (prev.isPlaying) prev.stop()
+                    prev.release()
+                } catch (_: Exception) {
+                }
+                activeDoorBellPlayer = null
+            }
+            val mp = MediaPlayer.create(appContext, R.raw.door_bell)
+            if (mp == null) {
+                playDoorBellChime(gain * 0.65f)
+                return
+            }
+            val v = gain.coerceIn(0f, 1f)
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            mp.setVolume(v, v)
+            mp.setOnCompletionListener { player ->
+                try {
+                    player.release()
+                } catch (_: Exception) {
+                }
+                if (activeDoorBellPlayer === player) {
+                    activeDoorBellPlayer = null
+                }
+            }
+            mp.setOnErrorListener { player, _, _ ->
+                try {
+                    player.release()
+                } catch (_: Exception) {
+                }
+                if (activeDoorBellPlayer === player) {
+                    activeDoorBellPlayer = null
+                }
+                true
+            }
+            activeDoorBellPlayer = mp
+            mp.start()
+        } catch (_: Exception) {
+            playDoorBellChime(gain * 0.65f)
+        }
+    }
+
     fun release() {
         released = true
         musicJob?.cancel()
+        try {
+            activeDoorBellPlayer?.let {
+                if (it.isPlaying) it.stop()
+                it.release()
+            }
+            activeDoorBellPlayer = null
+        } catch (_: Exception) {
+        }
         try {
             tts?.stop()
             tts?.shutdown()

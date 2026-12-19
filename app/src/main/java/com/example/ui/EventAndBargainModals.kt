@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,11 +26,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine3d.NpcHeadProjection
@@ -82,11 +85,11 @@ fun ServiceNegotiationModal(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    color = Color.White,
+                    color = Color(0xFF12274B),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1.4f)
-                        .border(1.5.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                        .border(1.5.dp, Color(0xFF3B82F6).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -107,12 +110,12 @@ fun ServiceNegotiationModal(
                                 text = negotiation.customerName,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = NayrexDeepNavy
+                                color = Color.White
                             )
                             Text(
                                 text = "\"${negotiation.customerMessage}\"",
                                 fontSize = 12.sp,
-                                color = NayrexOsInk,
+                                color = Color(0xFFD6E6FA),
                                 lineHeight = 16.sp
                             )
                         }
@@ -120,11 +123,11 @@ fun ServiceNegotiationModal(
                 }
 
                 Surface(
-                    color = Color.White,
+                    color = Color(0xFF12274B),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.5.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                        .border(1.5.dp, Color(0xFF3B82F6).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
@@ -132,18 +135,18 @@ fun ServiceNegotiationModal(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Kesabaran Pelanggan", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NayrexOsInkMuted)
+                            Text("Kesabaran Pelanggan", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9EC3F2))
                             Text("${negotiation.patience}%", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = patienceColor)
                         }
                         LinearProgressIndicator(
                             progress = { (negotiation.patience / 100f).coerceIn(0f, 1f) },
                             color = patienceColor,
-                            trackColor = Color(0xFFE2E8F0),
+                            trackColor = Color(0xFF233C66),
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Standar: ${formatRupiah(negotiation.basePrice)}", fontSize = 10.sp, color = NayrexOsInkMuted)
-                            Text("Tawaran: ${formatRupiah(negotiation.customerOffer)}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NayrexBlue)
+                            Text("Standar: ${formatRupiah(negotiation.basePrice)}", fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                            Text("Tawaran: ${formatRupiah(negotiation.customerOffer)}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NayrexCyanBright)
                         }
                     }
                 }
@@ -151,7 +154,7 @@ fun ServiceNegotiationModal(
 
             // Bargaining options (only active while NEGOTIATING)
             if (negotiation.status == BargainStatus.NEGOTIATING) {
-                Text("Pilih Respon Negosiasi", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                Text("Pilih Respon Negosiasi", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -196,11 +199,11 @@ fun ServiceNegotiationModal(
             } else {
                 val agreed = negotiation.status == BargainStatus.AGREED
                 Surface(
-                    color = if (agreed) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                    color = if (agreed) Color(0xFF0E3228) else Color(0xFF3F1D2B),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.5.dp, if (agreed) Color(0xFF16A34A) else Color(0xFFDC2626), RoundedCornerShape(12.dp))
+                        .border(1.5.dp, if (agreed) Color(0xFF22C55E) else Color(0xFFEF4444), RoundedCornerShape(12.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -210,7 +213,7 @@ fun ServiceNegotiationModal(
                         Icon(
                             if (agreed) Icons.Default.CheckCircle else Icons.Default.Cancel,
                             contentDescription = null,
-                            tint = if (agreed) Color(0xFF15803D) else Color(0xFFB91C1C)
+                            tint = if (agreed) Color(0xFF4ADE80) else Color(0xFFF87171)
                         )
                         Text(
                             text = if (agreed) {
@@ -220,7 +223,7 @@ fun ServiceNegotiationModal(
                             },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (agreed) Color(0xFF166534) else Color(0xFF991B1B)
+                            color = if (agreed) Color(0xFF86EFAC) else Color(0xFFFCA5A5)
                         )
                     }
                 }
@@ -228,7 +231,7 @@ fun ServiceNegotiationModal(
 
             // Pickup Mode Selector: DITUNGGU vs DITINGGAL
             if (negotiation.status != BargainStatus.WALKED_AWAY) {
-                Text("Mode Pengerjaan & Pengambilan", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy)
+                Text("Mode Pengerjaan & Pengambilan", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -258,21 +261,21 @@ fun ServiceNegotiationModal(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Jadwal Ambil:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NayrexOsInkMuted)
+                        Text("Jadwal Ambil:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9EC3F2))
                         listOf(1 to "Besok (H+1)", 2 to "Lusa (H+2)", 3 to "3 Hari (H+3)").forEach { (days, label) ->
                             val active = negotiation.pickupDaysAhead == days
                             Surface(
-                                color = if (active) NayrexBlue else Color.White,
+                                color = if (active) NayrexBlue else Color(0xFF142B52),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .border(1.5.dp, if (active) NayrexCyanBright else Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                    .border(1.5.dp, if (active) NayrexCyanBright else Color(0xFF3B82F6).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                                     .clickable { onSelectPickupMode(ServicePickupMode.DITINGGAL, days) }
                                     .testTag("pickup_days_$days")
                             ) {
                                 Text(
                                     label,
-                                    color = if (active) Color.White else NayrexDeepNavy,
+                                    color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -288,7 +291,7 @@ fun ServiceNegotiationModal(
                                 checked = negotiation.includeWarranty,
                                 onCheckedChange = onToggleWarranty
                             )
-                            Text("Garansi 7 Hari", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NayrexDeepNavy)
+                            Text("Garansi 7 Hari", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }
@@ -326,12 +329,12 @@ private fun BargainChoiceChip(
     onClick: () -> Unit
 ) {
     Surface(
-        color = Color.White,
+        color = Color(0xFF12274B),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier
             .minimumInteractiveComponentSize()
             .shadow(3.dp, RoundedCornerShape(14.dp))
-            .border(1.8.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+            .border(1.8.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
@@ -341,8 +344,8 @@ private fun BargainChoiceChip(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(title, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(priceText, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, maxLines = 1)
-            Text(subtitle, fontSize = 9.sp, color = NayrexOsInkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(priceText, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+            Text(subtitle, fontSize = 9.sp, color = Color(0xFFCBD5E1), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -358,13 +361,13 @@ private fun PickupModeCard(
     onClick: () -> Unit
 ) {
     Surface(
-        color = if (selected) Color(0xFFE0F2FE) else Color.White,
+        color = if (selected) Color(0xFF163A70) else Color(0xFF102242),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier
             .minimumInteractiveComponentSize()
             .border(
-                width = if (selected) 2.5.dp else 1.dp,
-                color = if (selected) NayrexBlue else Color(0xFFCBD5E1),
+                width = if (selected) 2.2.dp else 1.2.dp,
+                color = if (selected) NayrexCyanBright else Color(0xFF3B82F6).copy(alpha = 0.5f),
                 shape = RoundedCornerShape(14.dp)
             )
             .clickable(onClick = onClick)
@@ -379,14 +382,14 @@ private fun PickupModeCard(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(if (selected) NayrexBlue else Color(0xFFE2E8F0)),
+                    .background(if (selected) NayrexBlue else Color(0xFF1E3A66)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = if (selected) Color.White else NayrexOsInkMuted, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = if (selected) Color.White else Color(0xFF9EC3F2), modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NayrexDeepNavy, maxLines = 1)
-                Text(subtitle, fontSize = 10.sp, color = NayrexOsInkMuted, lineHeight = 13.sp, maxLines = 2)
+                Text(title, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+                Text(subtitle, fontSize = 10.sp, color = Color(0xFFCBD5E1), lineHeight = 13.sp, maxLines = 2)
             }
         }
     }
@@ -414,11 +417,11 @@ fun EventChoiceModal(
         maxHeightFraction = 0.86f
     ) {
         Surface(
-            color = Color.White,
+            color = Color(0xFF12274B),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.5.dp, Color(0xFFBFDBFE), RoundedCornerShape(14.dp))
+                .border(1.5.dp, Color(0xFF3B82F6).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -437,7 +440,7 @@ fun EventChoiceModal(
                 Text(
                     text = event.description,
                     fontSize = 13.sp,
-                    color = NayrexDeepNavy,
+                    color = Color.White,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 18.sp,
                     modifier = Modifier.weight(1f)
@@ -457,7 +460,7 @@ fun EventChoiceModal(
             event.choices.forEachIndexed { idx, opt ->
                 val affordable = opt.costRupiah <= 0L || currentBalance >= opt.costRupiah
                 Surface(
-                    color = if (affordable) Color.White else Color(0xFFF1F5F9),
+                    color = if (affordable) Color(0xFF132A52) else Color(0xFF0E1D34),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -465,7 +468,7 @@ fun EventChoiceModal(
                         .shadow(if (affordable) 4.dp else 0.dp, RoundedCornerShape(14.dp))
                         .border(
                             width = 1.8.dp,
-                            color = if (idx == 0) NayrexCtaGoldMid else Color(0xFF93C5FD),
+                            color = if (idx == 0) NayrexCtaGoldMid else Color(0xFF3B82F6).copy(alpha = 0.72f),
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable(enabled = affordable) { onChoose(opt.id) }
@@ -481,19 +484,19 @@ fun EventChoiceModal(
                                 text = opt.title,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (affordable) NayrexDeepNavy else Color(0xFF94A3B8)
+                                color = if (affordable) Color.White else Color(0xFF64748B)
                             )
                             Text(
                                 text = opt.effectSummary,
                                 fontSize = 11.sp,
-                                color = NayrexOsInkMuted,
+                                color = Color(0xFFCBD5E1),
                                 lineHeight = 15.sp
                             )
                         }
                         Surface(
                             color = if (opt.costRupiah > 0L) {
-                                if (affordable) Color(0xFFDBEAFE) else Color(0xFFFEE2E2)
-                            } else Color(0xFFDCFCE7),
+                                if (affordable) Color(0xFF1D4ED8) else Color(0xFF450A0A)
+                            } else Color(0xFF14532D),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
@@ -501,8 +504,8 @@ fun EventChoiceModal(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (opt.costRupiah > 0L) {
-                                    if (affordable) NayrexDeepNavy else Color(0xFFDC2626)
-                                } else Color(0xFF15803D),
+                                    if (affordable) Color.White else Color(0xFFFCA5A5)
+                                } else Color(0xFF86EFAC),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
@@ -524,31 +527,38 @@ fun NpcSpeechBubbleAndPatienceOverlay(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val measuredSizes = remember { mutableStateMapOf<String, IntSize>() }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
+        val padPx = with(density) { 8.dp.toPx() }
+        val bubbleHalfDefault = with(density) { 88.dp.toPx() }
+        val bubbleHeightDefault = with(density) { 54.dp.toPx() }
+        val ringHeightDefault = with(density) { 26.dp.toPx() }
 
-        val visible = remember(npcAgents, projectedHeads) {
+        val visible = remember(npcAgents, projectedHeads, widthPx, heightPx) {
             val rawList = npcAgents.mapNotNull { npc ->
                 if (npc.isNanaySpecial) return@mapNotNull null
                 val p = projectedHeads[npc.id] ?: return@mapNotNull null
-                if (p.normX < 0.04f || p.normX > 0.96f || p.normY < 0.06f || p.normY > 0.94f) return@mapNotNull null
+                if (p.normX < 0.03f || p.normX > 0.97f || p.normY < 0.04f || p.normY > 0.95f) return@mapNotNull null
                 val showPatience = npc.state == NpcState.WAITING || npc.state == NpcState.INTERACTING
                 val showBubble = npc.bubbleText.isNotBlank() && (npc.bubbleTimerTicks > 0 || npc.angryLeaving)
                 if (!showPatience && !showBubble) return@mapNotNull null
                 Triple(npc, p.normX * widthPx, p.normY * heightPx)
             }.sortedBy { it.second }.toMutableList()
 
-            // Horizontal collision repulsion so speech bubbles do not overlap
-            val minGapPx = with(density) { 124.dp.toPx() }
+            // Horizontal collision repulsion so speech bubbles do not stack directly on top of each other
+            val minGapPx = with(density) { 148.dp.toPx() }
+            val verticalNearPx = with(density) { 64.dp.toPx() }
             for (i in 1 until rawList.size) {
                 val prev = rawList[i - 1]
                 val cur = rawList[i]
-                if (kotlin.math.abs(cur.third - prev.third) < with(density) { 54.dp.toPx() } &&
+                if (kotlin.math.abs(cur.third - prev.third) < verticalNearPx &&
                     cur.second - prev.second < minGapPx
                 ) {
-                    val shiftedX = (prev.second + minGapPx).coerceAtMost(widthPx - with(density) { 78.dp.toPx() })
-                    rawList[i] = cur.copy(second = shiftedX)
+                    val shiftedY = (prev.third - with(density) { 56.dp.toPx() }).coerceAtLeast(with(density) { 66.dp.toPx() })
+                    rawList[i] = cur.copy(third = shiftedY)
                 }
             }
             rawList
@@ -565,41 +575,62 @@ fun NpcSpeechBubbleAndPatienceOverlay(
                 else -> Color(0xFFEF4444)
             }
 
+            val meas = measuredSizes[npc.id]
+            val halfW = (meas?.width?.toFloat()?.div(2f)) ?: if (showBubble) bubbleHalfDefault else with(density) { 14.dp.toPx() }
+            val fullH = meas?.height?.toFloat() ?: if (showBubble) bubbleHeightDefault + (if (showPatience) ringHeightDefault else 0f) else ringHeightDefault
+            val maxX = (widthPx - halfW * 2f - padPx).roundToInt().coerceAtLeast(padPx.roundToInt())
+            val maxY = (heightPx - fullH - with(density) { 64.dp.toPx() }).roundToInt().coerceAtLeast(padPx.roundToInt())
+            val minY = with(density) { 56.dp.toPx() }.roundToInt()
+
             Column(
                 modifier = Modifier
+                    .onSizeChanged { sz ->
+                        if (measuredSizes[npc.id] != sz) measuredSizes[npc.id] = sz
+                    }
                     .offset {
                         IntOffset(
-                            (sx - with(density) { 70.dp.toPx() }).roundToInt().coerceIn(8, (widthPx - with(density) { 148.dp.toPx() }).roundToInt().coerceAtLeast(8)),
-                            (sy - with(density) { (if (showBubble) 72.dp else 36.dp).toPx() }).roundToInt().coerceIn(8, (heightPx - with(density) { 56.dp.toPx() }).roundToInt().coerceAtLeast(8))
+                            (sx - halfW).roundToInt().coerceIn(padPx.roundToInt(), maxX),
+                            (sy - fullH + with(density) { 4.dp.toPx() }).roundToInt().coerceIn(minY, maxY.coerceAtLeast(minY))
                         )
                     }
-                    .widthIn(max = 148.dp),
+                    .widthIn(max = 186.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (showBubble) {
-                    val bubbleBg = if (npc.angryLeaving) Color(0xFFFEE2E2) else Color.White
-                    val bubbleBorder = if (npc.angryLeaving) Color(0xFFDC2626) else NayrexBlue
+                    // Cream/Ivory Comic Bubble matching Servis Jaya reference screenshot
+                    val bubbleBg = if (npc.angryLeaving) Color(0xFFFFE4E6) else Color(0xFFFFF8DC)
+                    val bubbleBorder = if (npc.angryLeaving) Color(0xFFB91C1C) else Color(0xFF4A4030)
+                    val nameColor = if (npc.angryLeaving) Color(0xFF991B1B) else Color(0xFF6B5D47)
+                    val bodyColor = if (npc.angryLeaving) Color(0xFF7F1D1D) else Color(0xFF1F1B14)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(
                             color = bubbleBg,
                             shape = RoundedCornerShape(10.dp),
-                            shadowElevation = 5.dp,
-                            modifier = Modifier.border(1.5.dp, bubbleBorder, RoundedCornerShape(10.dp))
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.border(1.6.dp, bubbleBorder, RoundedCornerShape(10.dp))
                         ) {
-                            Text(
-                                text = npc.bubbleText,
-                                color = if (npc.angryLeaving) Color(0xFF991B1B) else NayrexDeepNavy,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 11.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) {
+                                Text(
+                                    text = npc.name,
+                                    color = nameColor,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = npc.bubbleText,
+                                    color = bodyColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 14.sp,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        // Little comic pointer triangle
-                        Canvas(modifier = Modifier.size(width = 10.dp, height = 5.dp)) {
+                        // Comic pointer triangle right above NPC head/ring
+                        Canvas(modifier = Modifier.size(width = 12.dp, height = 6.dp)) {
                             val path = Path().apply {
                                 moveTo(0f, 0f)
                                 lineTo(size.width, 0f)
@@ -607,23 +638,24 @@ fun NpcSpeechBubbleAndPatienceOverlay(
                                 close()
                             }
                             drawPath(path, bubbleBg)
-                            drawLine(bubbleBorder, Offset(0f, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.5f)
-                            drawLine(bubbleBorder, Offset(size.width, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.5f)
+                            drawLine(bubbleBorder, Offset(0f, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.8f)
+                            drawLine(bubbleBorder, Offset(size.width, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.8f)
                         }
                     }
                 }
                 if (showPatience) {
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
-                            .shadow(3.dp, CircleShape)
+                            .size(24.dp)
+                            .shadow(4.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(Color(0xEE0B1D3A)),
+                            .background(Color(0xF0111827))
+                            .border(1.2.dp, Color.White.copy(alpha = 0.55f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize().padding(2.dp)) {
                             drawArc(
-                                color = Color.White.copy(alpha = 0.22f),
+                                color = Color.White.copy(alpha = 0.20f),
                                 startAngle = 0f,
                                 sweepAngle = 360f,
                                 useCenter = false,
@@ -647,7 +679,7 @@ fun NpcSpeechBubbleAndPatienceOverlay(
                             },
                             contentDescription = "Kesabaran ${npc.name} ${npc.patience}%",
                             tint = ringColor,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }

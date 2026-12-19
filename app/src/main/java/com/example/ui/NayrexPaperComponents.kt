@@ -1,5 +1,9 @@
 package com.example.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,9 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.ui.theme.*
 
 /**
@@ -87,10 +94,17 @@ fun PaperBoardModal(
         ) {}
     }
 
+    val popScale = remember { Animatable(0.90f) }
+    val popAlpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { popAlpha.animateTo(1f, tween(160)) }
+        launch { popScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium)) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC2051228))
+            .background(Color(0xC2051228).copy(alpha = 0.76f * popAlpha.value))
             .then(backdropModifier)
             .safeDrawingPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -105,6 +119,11 @@ fun PaperBoardModal(
                 .fillMaxWidth(0.94f)
                 .widthIn(max = maxWidth)
                 .fillMaxHeight(0.92f)
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                    alpha = popAlpha.value
+                }
                 .border(2.dp, Brush.linearGradient(listOf(NayrexCyanBright, NayrexBlue, NayrexCyanBright)), outerShape)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -182,8 +201,8 @@ fun NayrexCloseCircleButton(
                 .size(36.dp)
                 .shadow(4.dp, androidx.compose.foundation.shape.CircleShape)
                 .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(Brush.verticalGradient(listOf(NayrexCyanBright, NayrexBlue)))
-                .border(2.dp, Color.White, androidx.compose.foundation.shape.CircleShape),
+                .background(Brush.verticalGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C))))
+                .border(2.dp, Color(0xFFFFD4D4), androidx.compose.foundation.shape.CircleShape),
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.material3.Icon(

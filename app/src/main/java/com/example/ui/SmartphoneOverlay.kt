@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,7 +46,7 @@ private enum class RexmeApp(val label: String, val icon: ImageVector, val color:
     CONTACTS("Contacts", Icons.Default.Contacts, Color(0xFF06B6D4)),
     NAYREX_BIZ("Nayrex Biz", Icons.Default.Router, NayrexCyanBright),
     FINANCE("Finance", Icons.Default.AccountBalanceWallet, NayrexAmber),
-    PAYMENT("Payment", Icons.Default.ReceiptLong, NayrexEmerald),
+    PAYMENT("Payment", Icons.AutoMirrored.Filled.ReceiptLong, NayrexEmerald),
     EMPLOYEES("Employees", Icons.Default.Groups, NayrexViolet),
     JOB_REQUESTS("Job Orders", Icons.Default.Work, NayrexCyanBright),
     NOTIFICATIONS("Notifs", Icons.Default.Notifications, NayrexCrimson),
@@ -136,9 +137,18 @@ fun SmartphoneOverlay(
                     }
                     IconButton(
                         onClick = onClose,
-                        modifier = Modifier.size(28.dp).testTag("close_phone_button")
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("close_phone_button")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Tutup Rexme", tint = NayrexTextSecondary, modifier = Modifier.size(16.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Brush.verticalGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C))))
+                                .border(1.2.dp, Color(0xFFFFD4D4), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Tutup Rexme", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
 

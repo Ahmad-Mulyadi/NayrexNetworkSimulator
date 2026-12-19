@@ -50,7 +50,8 @@ data class RenderSceneSnapshot(
     val vehicleCargoLevel: Int = 1,
     val bannerInstalled: Boolean = false,
     val waitingRoutersCount: Int = 0,
-    val waitingSeatLevel: Int = 1
+    val waitingSeatLevel: Int = 1,
+    val isShopOpen: Boolean = true
 )
 
 data class NpcHeadProjection(
@@ -498,38 +499,38 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 ambR = 0.48f; ambG = 0.54f; ambB = 0.60f
             }
             s.weather == WeatherType.STORM -> {
-                bgR = (0.055f + flashBoost * 0.7f).coerceAtMost(0.75f)
-                bgG = (0.075f + flashBoost * 0.78f).coerceAtMost(0.82f)
-                bgB = (0.125f + flashBoost).coerceAtMost(0.95f)
-                ambR = (0.30f + flashBoost).coerceAtMost(0.92f)
-                ambG = (0.34f + flashBoost).coerceAtMost(0.95f)
-                ambB = (0.44f + flashBoost).coerceAtMost(1.0f)
+                bgR = (0.18f + flashBoost * 0.55f).coerceAtMost(0.75f)
+                bgG = (0.21f + flashBoost * 0.62f).coerceAtMost(0.82f)
+                bgB = (0.28f + flashBoost * 0.72f).coerceAtMost(0.95f)
+                ambR = (0.38f + flashBoost * 0.8f).coerceAtMost(0.92f)
+                ambG = (0.41f + flashBoost * 0.85f).coerceAtMost(0.95f)
+                ambB = (0.48f + flashBoost * 0.9f).coerceAtMost(1.0f)
             }
             s.weather == WeatherType.RAINY -> {
-                bgR = 0.085f; bgG = 0.115f; bgB = 0.175f
-                ambR = 0.37f; ambG = 0.41f; ambB = 0.48f
+                bgR = 0.23f; bgG = 0.26f; bgB = 0.33f
+                ambR = 0.44f; ambG = 0.47f; ambB = 0.53f
             }
             s.weather == WeatherType.CLOUDY -> {
-                bgR = 0.095f; bgG = 0.120f; bgB = 0.172f
-                ambR = 0.42f; ambG = 0.45f; ambB = 0.50f
+                bgR = 0.26f; bgG = 0.29f; bgB = 0.36f
+                ambR = 0.48f; ambG = 0.50f; ambB = 0.55f
             }
             isNight -> {
-                bgR = 0.07f; bgG = 0.09f; bgB = 0.14f
-                ambR = 0.34f; ambG = 0.38f; ambB = 0.48f
+                bgR = 0.14f; bgG = 0.17f; bgB = 0.25f
+                ambR = 0.38f; ambG = 0.42f; ambB = 0.50f
             }
             isDusk -> {
-                bgR = 0.12f; bgG = 0.13f; bgB = 0.19f
-                ambR = 0.46f; ambG = 0.44f; ambB = 0.44f
+                bgR = 0.25f; bgG = 0.25f; bgB = 0.32f
+                ambR = 0.50f; ambG = 0.48f; ambB = 0.46f
             }
             else -> {
-                bgR = 0.106f; bgG = 0.129f; bgB = 0.180f
-                ambR = 0.49f; ambG = 0.51f; ambB = 0.55f
+                bgR = 0.28f; bgG = 0.32f; bgB = 0.40f
+                ambR = 0.52f; ambG = 0.54f; ambB = 0.56f
             }
         }
         GLES20.glClearColor(bgR, bgG, bgB, 1f)
         GLES20.glUseProgram(shader.program)
         GLES20.glUniform3f(shader.uAmbientHandle, ambR, ambG, ambB)
-        GLES20.glUniform3f(shader.uLightDirHandle, 0.52f, 0.86f, 0.38f)
+        GLES20.glUniform3f(shader.uLightDirHandle, 0.56f, 0.84f, 0.36f)
     }
 
     private fun renderMainMenuOffice(s: RenderSceneSnapshot) {
@@ -555,7 +556,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             weather = s.weather,
             minuteOfDay = s.minuteOfDay,
             bannerInstalled = s.bannerInstalled,
-            waitingRoutersCount = s.waitingRoutersCount
+            waitingRoutersCount = s.waitingRoutersCount,
+            isShopOpen = s.isShopOpen
         )
         Model3dDrawer.drawExteriorNeighborhood3D(
             shader = shader,
@@ -727,8 +729,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             val targetTalk = if (npc.isSpeaking) 1f else 0f
             vis.talkBlend += (targetTalk - vis.talkBlend) * lerpAlpha
 
-            // Project NPC head world coordinate -> normalized screen coordinates for dynamic speech bubbles & patience ring
-            val headH = if (npc.state == NpcState.WAITING && vis.walkBlend <= 0.35f) 1.56f else 1.88f
+            // Project NPC head world coordinate -> normalized screen coordinates (tightly over actual character head)
+            val headH = if (npc.state == NpcState.WAITING && vis.walkBlend <= 0.35f) 1.16f else 1.48f
             Matrix.multiplyMV(clipVec, 0, shader.vpMatrix, 0, floatArrayOf(vis.x, headH * npc.heightFactor, vis.z, 1f), 0)
             if (clipVec[3] > 0.05f) {
                 val nx = ((clipVec[0] / clipVec[3]) * 0.5f + 0.5f)
@@ -1430,21 +1432,21 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 s.activeMinigame == MinigameType.SOLDERING
             )
         val rightX = when {
-            screwTracking && selectedBolt != null -> selectedBolt.localX * 1.05f + 0.14f
-            compTracking && selectedComp != null -> selectedComp.localX * 1.05f + 0.18f
+            screwTracking -> selectedBolt.localX * 1.05f + 0.14f
+            compTracking -> selectedComp.localX * 1.05f + 0.18f
             else -> 0.36f + handBobX
         }
         val rightY = when {
-            screwTracking && selectedBolt != null -> 0.54f - selectedBolt.turnProgress * 0.04f
+            screwTracking -> 0.54f - selectedBolt.turnProgress * 0.04f
             compTracking -> 0.42f + handBobY * 0.6f
             else -> 0.36f + handBobY
         }
         val rightZ = when {
-            screwTracking && selectedBolt != null -> selectedBolt.localZ * 1.05f + 0.22f
-            compTracking && selectedComp != null -> selectedComp.localZ * 1.05f + 0.28f
+            screwTracking -> selectedBolt.localZ * 1.05f + 0.22f
+            compTracking -> selectedComp.localZ * 1.05f + 0.28f
             else -> 0.46f
         }
-        val toolSpin = if (screwTracking && selectedBolt != null) selectedBolt.turnProgress * 720f else 0f
+        val toolSpin = if (screwTracking) selectedBolt.turnProgress * 720f else 0f
 
         Model3dDrawer.drawRiggedHand3D(
             shader = shader,
