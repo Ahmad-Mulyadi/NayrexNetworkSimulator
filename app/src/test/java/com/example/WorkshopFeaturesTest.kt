@@ -330,4 +330,122 @@ class WorkshopFeaturesTest {
         assertEquals(JobStatus.PENDING, afterAuto.status)
         assertNull(vm.gameState.value.employees.first { it.id == emp2.id }.assignedJobId)
     }
+
+    @Test
+    fun `exterior buildings remain visible at max zoom out distance`() {
+        // Workshop origin (0,0) with camera pulled far back (zoom-out max 0.55f => ~45-55 units away)
+        val camX = 36f
+        val camZ = 38f
+        assertFalse(
+            "Nearby exterior houses must NOT cull when camera zooms out",
+            com.example.engine3d.Asset3dManager.shouldCullExterior(0, -12f, 6f, camX, camZ)
+        )
+        assertFalse(
+            "Mid-range utility poles & trees must NOT cull at max zoom out",
+            com.example.engine3d.Asset3dManager.shouldCullExterior(1, 18f, -14f, camX, camZ)
+        )
+        assertFalse(
+            "Street objects on high quality must stay visible within workshop bounds",
+            com.example.engine3d.Asset3dManager.shouldCullExterior(3, -24f, 22f, camX, camZ)
+        )
+    }
+
+    @Test
+    fun `seeded minigame generation is deterministic per job and varies across jobs`() {
+        val jobA = JobOrder(id = "job_alpha_101", difficulty = 2, deviceCondition = DeviceCondition.FAULTY_COMPONENT)
+        val jobB = JobOrder(id = "job_beta_202", difficulty = 4, deviceCondition = DeviceCondition.FAULTY_COMPONENT)
+
+        val stA1 = vm.buildRepairWorkStateForJob(jobA)
+        val stA2 = vm.buildRepairWorkStateForJob(jobA)
+        assertEquals(stA1.minigameSeed, stA2.minigameSeed)
+        assertEquals(stA1.rj45Standard, stA2.rj45Standard)
+        assertEquals(stA1.faultComponentId, stA2.faultComponentId)
+        assertEquals(stA1.cableOrderSeed, stA2.cableOrderSeed)
+        assertEquals("Normal", stA1.difficultyTier)
+
+        val stB = vm.buildRepairWorkStateForJob(jobB)
+        assertNotEquals(stA1.minigameSeed, stB.minigameSeed)
+        assertEquals("Profesional", stB.difficultyTier)
+        assertTrue(stB.rj45Standard == "T568A" || stB.rj45Standard == "T568B")
+    }
+
+    @Test
+    fun `cashier payment opens 5-star rating modal and advances cleanly`() {
+        injectState { st ->
+            st.copy(
+                balance = 1_000_000L,
+                customers = listOf(
+                    Customer(id = "c_pay_1", name = "Pak Andi", monthlyFee = 220_000L, status = CustomerStatus.DUE_SOON, hasUnpaidBill = true)
+                )
+            )
+        }
+        vm.openModal(ActiveModal.CASHIER)
+        vm.processOfflineCashierPayment("c_pay_1", PaymentMethod.CASH)
+        assertEquals(ActiveModal.CUSTOMER_RATING, vm.activeModal.value)
+        assertNotNull(vm.lastCustomerRating.value)
+        assertEquals(1_220_000L, vm.gameState.value.balance)
+
+        // Calling again must NOT double-charge (bill already paid + double-tap guard)
+        vm.processOfflineCashierPayment("c_pay_1", PaymentMethod.CASH)
+        assertEquals(1_220_000L, vm.gameState.value.balance)
+
+        vm.dismissCustomerRatingAndAdvance()
+        assertNull(vm.lastCustomerRating.value)
+    }
+
+    @Test
+    fun `arriving supplier shipment spawns courier and updates inventory only after acceptance`() {
+        val shipment = StockShipment(
+            id = "ship_test_1",
+            supplierName = "PT FiberNusa",
+            routers = 3,
+            cables = 5,
+            connectors = 10,
+            modems = 2,
+            arrivalDay = 2,
+            totalCost = 1_000_000L
+        )
+        injectState { st ->
+            st.copy(
+                day = 1,
+                pendingShipments = listOf(shipment),
+                arrivingShipments = emptyList()
+            )
+        }
+        val routersBefore = vm.gameState.value.inventory.routers
+        vm.endDay()
+        // Should be awaiting courier acceptance, NOT auto-added yet
+        assertEquals(routersBefore, vm.gameState.value.inventory.routers)
+        assertEquals(1, vm.gameState.value.arrivingShipments.size)
+        assertTrue(vm.npcAgents.value.any { it.isCourier })
+
+        vm.receiveArrivingShipment(shipment.id)
+        assertEquals(routersBefore + 3, vm.gameState.value.inventory.routers)
+        assertTrue(vm.gameState.value.arrivingShipments.isEmpty())
+    }
+
+    @Test
+    fun `employee AI assigns emergency and skill-matched jobs without duplicates`() {
+        val regularInstall = JobOrder(id = "j_inst", type = JobType.NEW_INSTALL, deadlineDay = 3, isEmergencyOutage = false, status = JobStatus.PENDING)
+        val emergencyRepair = JobOrder(id = "j_emg", type = JobType.SERVICE_REPAIR, deadlineDay = 4, isEmergencyOutage = true, status = JobStatus.PENDING)
+        val serviceTech = Employee(id = "e_svc", name = "Bima", role = EmployeeRole.SERVICE_TECH, skill = 85, speed = 80)
+        val installTech = Employee(id = "e_ins", name = "Rizky", role = EmployeeRole.INSTALL_TECH, skill = 80, speed = 80)
+
+        injectState { st ->
+            st.copy(
+                minuteOfDay = 9 * 60,
+                jobs = listOf(regularInstall, emergencyRepair),
+                employees = listOf(serviceTech, installTech)
+            )
+        }
+        vm.setSimSpeed(1)
+        shadowOf(Looper.getMainLooper()).idle()
+        vm.advanceMinuteTick()
+        val emps = vm.gameState.value.employees
+        val assigned = emps.mapNotNull { it.assignedJobId }
+        assertEquals("Both employees should take unique jobs", 2, assigned.toSet().size)
+        assertEquals("Service tech must prioritize emergency repair", "j_emg", emps.first { it.id == "e_svc" }.assignedJobId)
+        assertEquals("Install tech must take new install job", "j_inst", emps.first { it.id == "e_ins" }.assignedJobId)
+    }
 }
+

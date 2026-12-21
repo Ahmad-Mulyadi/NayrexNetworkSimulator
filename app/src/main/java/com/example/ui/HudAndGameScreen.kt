@@ -95,6 +95,8 @@ fun NayrexGameRoot(
     val repairWork by vm.repairWorkState.collectAsStateWithLifecycle()
     val npcAgents by vm.npcAgents.collectAsStateWithLifecycle()
     val serviceNegotiation by vm.serviceNegotiation.collectAsStateWithLifecycle()
+    val lastCustomerRating by vm.lastCustomerRating.collectAsStateWithLifecycle()
+    val isProcessingPayment by vm.isProcessingPayment.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -391,16 +393,32 @@ fun NayrexGameRoot(
                     aiError = aiError,
                     onClose = { vm.closeModal() }
                 )
-                ActiveModal.CASHIER -> CashierOverlay(
+                ActiveModal.CASHIER -> NayrexPosCashierOverlay(
                     state = state,
                     npcAgents = npcAgents,
+                    isProcessingPayment = isProcessingPayment,
                     onServeCounterQueue = { vm.serveWaitingCounterCustomer() },
                     onStartBargain = { npcId -> vm.startServiceNegotiationForCounterNpc(npcId) },
                     onHandoverPickup = { jobId -> vm.handoverCompletedPickupJob(jobId) },
                     onPayOffline = { cid, method -> vm.processOfflineCashierPayment(cid, method) },
                     onVerifyTransfer = { txId -> vm.verifyTransferTransaction(txId) },
                     onOpenReceipt = { tx -> vm.openReceipt(tx) },
+                    onOpenPackageArrival = { vm.openModal(ActiveModal.PACKAGE_ARRIVAL) },
                     onClose = { vm.closeModal() }
+                )
+                ActiveModal.CUSTOMER_RATING -> lastCustomerRating?.let { summary ->
+                    CustomerRatingModal(
+                        summary = summary,
+                        onDone = { vm.dismissCustomerRatingAndAdvance() }
+                    )
+                }
+                ActiveModal.PACKAGE_ARRIVAL -> PackageArrivalModal(
+                    shipments = state.arrivingShipments,
+                    onDefer = { vm.deferArrivingShipment() },
+                    onAccept = { shipId -> vm.receiveArrivingShipment(shipId) }
+                )
+                ActiveModal.UPDATE_LOG -> UpdateLogModal(
+                    onDismiss = { vm.closeModal() }
                 )
                 ActiveModal.SERVICE_NEGOTIATION -> serviceNegotiation?.let { neg ->
                     ServiceNegotiationModal(

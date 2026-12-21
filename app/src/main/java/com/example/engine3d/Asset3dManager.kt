@@ -157,9 +157,9 @@ object Asset3dManager {
         val dz = worldZ - camZ
         val dist = sqrt(dx * dx + dz * dz)
         return when {
-            graphicsQuality <= 0 -> if (dist > 14f) LodTier.LOW else LodTier.MEDIUM
-            graphicsQuality == 1 -> if (dist > 20f) LodTier.LOW else if (dist > 13f) LodTier.MEDIUM else LodTier.HIGH
-            graphicsQuality == 2 -> if (dist > 26f) LodTier.MEDIUM else LodTier.HIGH
+            graphicsQuality <= 0 -> if (dist > 34f) LodTier.LOW else LodTier.MEDIUM
+            graphicsQuality == 1 -> if (dist > 46f) LodTier.LOW else if (dist > 28f) LodTier.MEDIUM else LodTier.HIGH
+            graphicsQuality == 2 -> if (dist > 54f) LodTier.MEDIUM else LodTier.HIGH
             else -> LodTier.HIGH
         }
     }
@@ -177,17 +177,17 @@ object Asset3dManager {
         graphicsQuality: Int,
         worldX: Float,
         worldZ: Float,
-        camX: Float,
-        camZ: Float
+        @Suppress("UNUSED_PARAMETER") camX: Float,
+        @Suppress("UNUSED_PARAMETER") camZ: Float
     ): Boolean {
-        val maxDist = when (graphicsQuality) {
-            0 -> 24f
-            1 -> 30f
-            2 -> 38f
-            else -> 50f
+        // Measure from the workshop neighborhood center (0, 0) rather than camera position
+        // so pulling the camera back to max zoom-out never hides exterior houses, poles, trees, or traffic.
+        val maxWorldRadius = when (graphicsQuality) {
+            0 -> 42f
+            1 -> 52f
+            2 -> 64f
+            else -> 80f
         }
-        val dx = worldX - camX
-        val dz = worldZ - camZ
-        return dx * dx + dz * dz > maxDist * maxDist
+        return worldX * worldX + worldZ * worldZ > maxWorldRadius * maxWorldRadius
     }
 }

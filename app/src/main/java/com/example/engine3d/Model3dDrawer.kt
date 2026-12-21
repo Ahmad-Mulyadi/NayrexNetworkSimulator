@@ -1123,12 +1123,31 @@ object Model3dDrawer {
         val dir = 1f
         val skinR = 0.94f; val skinG = 0.78f; val skinB = 0.64f
 
-        val handPitch = if (tool != null) -18f else -10f
-        val handRoll = if (toolSpinDeg != 0f) sin(Math.toRadians(toolSpinDeg.toDouble())).toFloat() * 10f else 0f
-        val handYaw = yaw + 10f
-        val hx = baseX + 0.06f
-        val hy = baseY + 0.05f
-        val hz = baseZ + 0.02f
+        val handPitch = when (tool) {
+            WorkbenchTool.OBENG -> -16f
+            WorkbenchTool.CRIMPING -> -12f
+            WorkbenchTool.SOLDER -> -20f
+            WorkbenchTool.MULTIMETER -> -18f
+            WorkbenchTool.CLEAVER -> -14f
+            WorkbenchTool.BRUSH -> -15f
+            null -> -8f
+        }
+        val handRoll = when {
+            toolSpinDeg != 0f -> sin(Math.toRadians(toolSpinDeg.toDouble())).toFloat() * 14f
+            tool == WorkbenchTool.BRUSH -> sin(animTime * 6.5f) * 8f
+            else -> 0f
+        }
+        val handYaw = yaw + 8f
+        val hx = baseX
+        val hy = baseY
+        val hz = baseZ
+
+        // Single authoritative hand transform matrix — wrist, sleeve, AND every tool transform inside this space
+        Matrix.setIdentityM(rightHandArmMatrix, 0)
+        Matrix.translateM(rightHandArmMatrix, 0, hx, hy, hz)
+        Matrix.rotateM(rightHandArmMatrix, 0, handYaw, 0f, 1f, 0f)
+        Matrix.rotateM(rightHandArmMatrix, 0, handPitch, 1f, 0f, 0f)
+        Matrix.rotateM(rightHandArmMatrix, 0, handRoll, 0f, 0f, 1f)
 
         val glbRightHand = GlbAssetRegistry.getRepairRightHandModel()
         if (glbRightHand != null) {
@@ -1136,8 +1155,8 @@ object Model3dDrawer {
             Matrix.setIdentityM(rightHandPreMatrix, 0)
             Matrix.rotateM(rightHandPreMatrix, 0, -90f, 0f, 1f, 0f)
             Matrix.rotateM(rightHandPreMatrix, 0, -90f, 0f, 0f, 1f)
-            val hs = 0.44f / glbRightHand.sizeY.coerceAtLeast(0.1f)
-            // Material baseColor in GLB is (0.5, 0.5, 0.5) so multiply tint by 2.0 to achieve true skin tone
+            val hs = 0.34f / glbRightHand.sizeY.coerceAtLeast(0.1f)
+            // Material baseColor in GLB is (0.5, 0.5, 0.5) so multiply tint by 2.0 for natural skin tone
             shader.drawGlbModel(
                 model = glbRightHand,
                 tx = hx,
@@ -1156,25 +1175,19 @@ object Model3dDrawer {
                 fallbackTex = TexId.SKIN_TONE
             )
 
-            // Compute exact wrist/arm world points transformed by hand rotation so sleeve never detaches
-            Matrix.setIdentityM(rightHandArmMatrix, 0)
-            Matrix.translateM(rightHandArmMatrix, 0, hx, hy, hz)
-            Matrix.rotateM(rightHandArmMatrix, 0, handYaw, 0f, 1f, 0f)
-            Matrix.rotateM(rightHandArmMatrix, 0, handPitch, 1f, 0f, 0f)
-            Matrix.rotateM(rightHandArmMatrix, 0, handRoll, 0f, 0f, 1f)
-
-            val wristTip = FloatArray(4)
-            val sleeveCenter = FloatArray(4)
+            // Coaxial proportional forearm -> snug cuff -> sleeve along local +Z from GLB wrist
+            val wristBridge = FloatArray(4)
             val cuffRing = FloatArray(4)
-            Matrix.multiplyMV(wristTip, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.015f, 0.54f, 1f), 0)
-            Matrix.multiplyMV(cuffRing, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.018f, 0.67f, 1f), 0)
-            Matrix.multiplyMV(sleeveCenter, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.022f, 1.08f, 1f), 0)
+            val sleeveCenter = FloatArray(4)
+            Matrix.multiplyMV(wristBridge, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.005f, 0.32f, 1f), 0)
+            Matrix.multiplyMV(cuffRing, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.008f, 0.45f, 1f), 0)
+            Matrix.multiplyMV(sleeveCenter, 0, rightHandArmMatrix, 0, floatArrayOf(0f, 0.010f, 0.72f, 1f), 0)
 
-            // Skin forearm bridge from GLB wrist cuff (+0.42..+0.68)
+            // Anatomical tapered wrist & forearm bridge meeting GLB wrist cleanly with zero gap
             shader.drawMesh(
                 MeshLibrary.meshLimbTapered,
-                wristTip[0], wristTip[1], wristTip[2],
-                0.145f, 0.34f, 0.135f,
+                wristBridge[0], wristBridge[1], wristBridge[2],
+                0.115f, 0.28f, 0.105f,
                 handYaw,
                 skinR, skinG, skinB,
                 rotX = 90f + handPitch,
@@ -1182,26 +1195,26 @@ object Model3dDrawer {
                 tex = TexId.SKIN_TONE,
                 roughness = 0.60f
             )
-            // Rolled shirt cuff collar
+            // Snug shirt cuff collar locked around wrist forearm
             shader.drawMesh(
                 MeshLibrary.unitCylinder,
                 cuffRing[0], cuffRing[1], cuffRing[2],
-                0.185f, 0.07f, 0.175f,
+                0.140f, 0.06f, 0.132f,
                 handYaw,
-                (shirtR * 1.18f).coerceAtMost(1f), (shirtG * 1.18f).coerceAtMost(1f), (shirtB * 1.18f).coerceAtMost(1f),
+                (shirtR * 1.15f).coerceAtMost(1f), (shirtG * 1.15f).coerceAtMost(1f), (shirtB * 1.15f).coerceAtMost(1f),
                 rotX = 90f + handPitch,
                 rotZ = handRoll,
                 tex = TexId.UNIFORM_NAYREX,
-                roughness = 0.68f
+                roughness = 0.66f
             )
-            // Derrex's Nayrex Blue Uniform Sleeve extending back from cuff
+            // Proportional tapered sleeve extending smoothly backwards out of view
             shader.drawMesh(
-                MeshLibrary.unitRoundedBox,
+                MeshLibrary.meshLimbTapered,
                 sleeveCenter[0], sleeveCenter[1], sleeveCenter[2],
-                0.22f, 0.21f, 0.86f,
+                0.165f, 0.54f, 0.155f,
                 handYaw,
                 0.85f + shirtR * 0.15f, 0.85f + shirtG * 0.15f, 0.85f + shirtB * 0.15f,
-                rotX = handPitch,
+                rotX = 90f + handPitch,
                 rotZ = handRoll,
                 tex = TexId.UNIFORM_NAYREX,
                 roughness = 0.72f
@@ -1225,68 +1238,89 @@ object Model3dDrawer {
                     shader.drawSkinnedGlbHand(
                         subMesh = skinned.first,
                         buf = handScratch.outBuffer,
-                        tx = baseX + 0.08f,
-                        ty = baseY + 0.06f,
-                        tz = baseZ + 0.04f,
+                        tx = hx,
+                        ty = hy,
+                        tz = hz,
                         sx = 0.27f,
                         sy = 0.27f,
                         sz = 0.27f,
-                        rotY = yaw + 18f,
-                        rotX = -14f,
+                        rotY = handYaw,
+                        rotX = handPitch,
                         skinR = skinR, skinG = skinG, skinB = skinB
                     )
                 }
             } else {
-                shader.drawMesh(MeshLibrary.meshPalmAnatomical, baseX, baseY + 0.04f, baseZ + 0.04f, 0.17f, 0.11f, 0.19f, yaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE, roughness = 0.60f)
+                shader.drawMesh(MeshLibrary.meshPalmAnatomical, hx, hy, hz, 0.17f, 0.11f, 0.19f, handYaw, skinR, skinG, skinB, tex = TexId.SKIN_TONE, roughness = 0.60f)
             }
         }
 
-        // Held Precision 3D Tool (using actual screwdriver.glb!)
-        val tx = baseX - dir * 0.05f
-        val ty = baseY - 0.02f
-        val tz = baseZ - 0.10f
+        // Helper: transform a local palm-space point directly through rightHandArmMatrix so NO tool ever floats
+        fun palmPoint(lx: Float, ly: Float, lz: Float): FloatArray {
+            val out = FloatArray(4)
+            Matrix.multiplyMV(out, 0, rightHandArmMatrix, 0, floatArrayOf(lx, ly, lz, 1f), 0)
+            return out
+        }
+
+        // Per-tool anatomically fitted grip points in hand-local coordinates (palm sits near (0, -0.04, -0.06))
         when (tool) {
             WorkbenchTool.OBENG -> {
+                val gripPt = palmPoint(-0.02f, -0.055f, -0.08f)
+                val shaftPt = palmPoint(-0.02f, -0.07f, -0.26f)
                 val glbScrew = GlbAssetRegistry.getScrewdriverModel()
                 if (glbScrew != null) {
-                    val sdScale = 0.088f
+                    val sdScale = 0.095f
                     shader.drawGlbModel(
                         model = glbScrew,
-                        tx = tx,
-                        ty = ty - 0.22f,
-                        tz = tz - 0.05f,
+                        tx = gripPt[0],
+                        ty = gripPt[1] - 0.10f,
+                        tz = gripPt[2],
                         sx = sdScale, sy = sdScale, sz = sdScale,
-                        rotY = yaw + toolSpinDeg,
-                        rotX = 16f
+                        rotY = handYaw + toolSpinDeg,
+                        rotX = handPitch + 76f,
+                        rotZ = handRoll
                     )
                 } else {
-                    shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.076f, 0.23f, 0.076f, yaw + toolSpinDeg, 0.94f, 0.64f, 0.14f, rotX = 54f, tex = TexId.PLASTIC_ROUGH)
-                    shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.05f, ty - 0.05f, tz - 0.14f, 0.022f, 0.29f, 0.022f, yaw + toolSpinDeg, 0.88f, 0.90f, 0.94f, rotX = 54f, tex = TexId.SCREW_STEEL, metallic = 0.9f)
+                    shader.drawMesh(MeshLibrary.meshScrewdriverGrip, gripPt[0], gripPt[1], gripPt[2], 0.068f, 0.22f, 0.068f, handYaw + toolSpinDeg, 0.94f, 0.64f, 0.14f, rotX = 76f + handPitch, rotZ = handRoll, tex = TexId.PLASTIC_ROUGH)
+                    shader.drawMesh(MeshLibrary.unitCylinder, shaftPt[0], shaftPt[1], shaftPt[2], 0.020f, 0.26f, 0.020f, handYaw + toolSpinDeg, 0.88f, 0.90f, 0.94f, rotX = 76f + handPitch, rotZ = handRoll, tex = TexId.SCREW_STEEL, metallic = 0.9f)
                 }
             }
             WorkbenchTool.CRIMPING -> {
-                val squeeze = abs(sin(animTime * 4f)) * 10f
-                shader.drawMesh(MeshLibrary.meshLimbTapered, tx - 0.03f, ty + 0.03f, tz + 0.02f, 0.044f, 0.22f, 0.044f, yaw + 12f - squeeze, 0.88f, 0.20f, 0.22f, rotX = 65f)
-                shader.drawMesh(MeshLibrary.meshLimbTapered, tx + 0.03f, ty + 0.03f, tz + 0.02f, 0.044f, 0.22f, 0.044f, yaw - 12f + squeeze, 0.16f, 0.52f, 0.88f, rotX = 65f)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty - 0.02f, tz - 0.14f, 0.08f, 0.05f, 0.16f, yaw, 0.26f, 0.30f, 0.36f, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
+                val squeeze = abs(sin(animTime * 4.2f)) * 9f
+                val hL = palmPoint(-0.032f, -0.048f, -0.04f)
+                val hR = palmPoint(0.032f, -0.048f, -0.04f)
+                val jaw = palmPoint(0f, -0.056f, -0.20f)
+                shader.drawMesh(MeshLibrary.meshLimbTapered, hL[0], hL[1], hL[2], 0.044f, 0.24f, 0.044f, handYaw + 10f - squeeze, 0.88f, 0.22f, 0.24f, rotX = 82f + handPitch, rotZ = handRoll)
+                shader.drawMesh(MeshLibrary.meshLimbTapered, hR[0], hR[1], hR[2], 0.044f, 0.24f, 0.044f, handYaw - 10f + squeeze, 0.14f, 0.54f, 0.90f, rotX = 82f + handPitch, rotZ = handRoll)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, jaw[0], jaw[1], jaw[2], 0.11f, 0.055f, 0.16f, handYaw, 0.26f, 0.30f, 0.36f, rotX = handPitch, rotZ = handRoll, tex = TexId.BRUSHED_METAL, metallic = 0.85f)
             }
             WorkbenchTool.SOLDER -> {
-                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.05f, tz + 0.02f, 0.062f, 0.24f, 0.062f, yaw, 0.12f, 0.62f, 0.94f, rotX = 50f)
-                shader.drawMesh(MeshLibrary.unitCylinder, tx - dir * 0.04f, ty - 0.02f, tz - 0.12f, 0.028f, 0.22f, 0.028f, yaw, 0.82f, 0.86f, 0.90f, rotX = 50f, tex = TexId.BRUSHED_METAL, metallic = 0.9f)
-                shader.drawMesh(MeshLibrary.unitCone, tx - dir * 0.07f, ty - 0.08f, tz - 0.21f, 0.026f, 0.08f, 0.026f, yaw, 1.0f, 0.64f, 0.22f, emissive = 0.85f, rotX = 50f)
+                val handle = palmPoint(-0.015f, -0.048f, -0.06f)
+                val barrel = palmPoint(-0.015f, -0.060f, -0.22f)
+                val tip = palmPoint(-0.015f, -0.072f, -0.34f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, handle[0], handle[1], handle[2], 0.058f, 0.22f, 0.058f, handYaw, 0.12f, 0.62f, 0.94f, rotX = 78f + handPitch, rotZ = handRoll)
+                shader.drawMesh(MeshLibrary.unitCylinder, barrel[0], barrel[1], barrel[2], 0.025f, 0.20f, 0.025f, handYaw, 0.82f, 0.86f, 0.90f, rotX = 78f + handPitch, rotZ = handRoll, tex = TexId.BRUSHED_METAL, metallic = 0.9f)
+                shader.drawMesh(MeshLibrary.unitCone, tip[0], tip[1], tip[2], 0.024f, 0.075f, 0.024f, handYaw, 1.0f, 0.58f, 0.18f, emissive = 0.9f, rotX = -102f + handPitch, rotZ = handRoll)
             }
             WorkbenchTool.MULTIMETER -> {
-                val probeColor = if (isRightHand) Triple(0.88f, 0.18f, 0.18f) else Triple(0.16f, 0.18f, 0.22f)
-                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.02f, tz - 0.04f, 0.040f, 0.26f, 0.040f, yaw, probeColor.first, probeColor.second, probeColor.third, rotX = 56f)
-                shader.drawMesh(MeshLibrary.unitCone, tx - dir * 0.03f, ty - 0.07f, tz - 0.16f, 0.018f, 0.10f, 0.018f, yaw, 0.92f, 0.92f, 0.88f, rotX = 56f, metallic = 0.9f)
+                val probeBody = palmPoint(-0.015f, -0.045f, -0.08f)
+                val probeTip = palmPoint(-0.015f, -0.065f, -0.23f)
+                val cordEnd = palmPoint(-0.015f, -0.032f, 0.06f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, probeBody[0], probeBody[1], probeBody[2], 0.038f, 0.24f, 0.038f, handYaw, 0.90f, 0.18f, 0.18f, rotX = 76f + handPitch, rotZ = handRoll)
+                shader.drawMesh(MeshLibrary.unitCone, probeTip[0], probeTip[1], probeTip[2], 0.016f, 0.10f, 0.016f, handYaw, 0.92f, 0.92f, 0.88f, rotX = -104f + handPitch, rotZ = handRoll, metallic = 0.9f)
+                // Red probe lead cable connected continuously from the probe handle tail to the bench multimeter jack
+                drawCatenarySpan3D(shader, cordEnd[0], cordEnd[1], cordEnd[2], 1.62f, 0.22f, 0.36f, 0.014f, 0.88f, 0.16f, 0.16f)
             }
             WorkbenchTool.CLEAVER -> {
-                shader.drawMesh(MeshLibrary.unitBeveledBox, tx, ty + 0.01f, tz - 0.06f, 0.14f, 0.07f, 0.18f, yaw, 0.14f, 0.44f, 0.82f, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
-                shader.drawMesh(MeshLibrary.unitCube, tx, ty + 0.05f, tz - 0.06f, 0.10f, 0.02f, 0.12f, yaw, 0.20f, 0.92f, 0.78f, emissive = 0.35f)
+                val grip = palmPoint(0f, -0.05f, -0.10f)
+                val lid = palmPoint(0f, -0.02f, -0.10f)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, grip[0], grip[1], grip[2], 0.13f, 0.065f, 0.17f, handYaw, 0.14f, 0.44f, 0.82f, rotX = handPitch, rotZ = handRoll, tex = TexId.BRUSHED_METAL, metallic = 0.7f)
+                shader.drawMesh(MeshLibrary.unitCube, lid[0], lid[1], lid[2], 0.095f, 0.022f, 0.11f, handYaw, 0.20f, 0.92f, 0.78f, emissive = 0.35f, rotX = handPitch, rotZ = handRoll)
             }
             WorkbenchTool.BRUSH -> {
-                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, tx, ty + 0.04f, tz, 0.056f, 0.22f, 0.056f, yaw, 0.78f, 0.56f, 0.32f, rotX = 56f, tex = TexId.WOOD_WARM)
-                shader.drawMesh(MeshLibrary.unitBeveledBox, tx - dir * 0.04f, ty - 0.04f, tz - 0.13f, 0.09f, 0.04f, 0.12f, yaw, 0.94f, 0.92f, 0.84f, tex = TexId.FABRIC_WEAVE)
+                val handle = palmPoint(-0.01f, -0.048f, -0.07f)
+                val bristles = palmPoint(-0.01f, -0.064f, -0.22f)
+                shader.drawMesh(MeshLibrary.meshScrewdriverGrip, handle[0], handle[1], handle[2], 0.052f, 0.22f, 0.052f, handYaw, 0.78f, 0.56f, 0.32f, rotX = 76f + handPitch, rotZ = handRoll, tex = TexId.WOOD_WARM)
+                shader.drawMesh(MeshLibrary.unitBeveledBox, bristles[0], bristles[1], bristles[2], 0.095f, 0.036f, 0.11f, handYaw, 0.94f, 0.90f, 0.78f, rotX = handPitch, rotZ = handRoll, tex = TexId.FABRIC_WEAVE)
             }
             null -> Unit
         }
@@ -1728,11 +1762,12 @@ object Model3dDrawer {
         val isNight = hour >= 18f || hour < 6f
         val winGlow = if (isNight) 0.78f else if (weather.rainIntensity > 0.4f) 0.42f else 0.18f
 
-        // Street asphalt & opposite sidewalk along the -X exterior frontage
+        // Street asphalt & opposite ground plane sized cleanly for max zoom-out
         val roadX = -hw - 3.9f
-        shader.drawMesh(MeshLibrary.unitCube, roadX, -0.10f, 0f, 4.1f, 0.16f, 24f, 0f, 0.84f, 0.85f, 0.88f, tex = TexId.ASPHALT, tileU = 2f, tileV = 10f, roughness = 0.72f)
-        shader.drawMesh(MeshLibrary.unitCube, roadX - 3.2f, -0.06f, 0f, 2.5f, 0.22f, 24f, 0f, 0.26f, 0.48f, 0.28f, roughness = 0.88f)
-        for (dz in -9..9 step 3) {
+        shader.drawMesh(MeshLibrary.unitCube, 0f, -0.14f, 0f, 44f, 0.10f, 44f, 0f, 0.20f, 0.34f, 0.24f, roughness = 0.92f)
+        shader.drawMesh(MeshLibrary.unitCube, roadX, -0.10f, 0f, 4.1f, 0.16f, 34f, 0f, 0.84f, 0.85f, 0.88f, tex = TexId.ASPHALT, tileU = 2f, tileV = 14f, roughness = 0.72f)
+        shader.drawMesh(MeshLibrary.unitCube, roadX - 3.2f, -0.06f, 0f, 3.8f, 0.22f, 34f, 0f, 0.26f, 0.48f, 0.28f, roughness = 0.88f)
+        for (dz in -15..15 step 3) {
             shader.drawMesh(MeshLibrary.unitCube, roadX, -0.01f, dz.toFloat(), 0.14f, 0.01f, 1.35f, 0f, 0.94f, 0.86f, 0.28f)
         }
 

@@ -50,7 +50,10 @@ enum class ActiveModal {
     WEDDING_CUTSCENE,
     SERVICE_NEGOTIATION,
     EVENT_CHOICE,
-    WORK_BOARD
+    WORK_BOARD,
+    CUSTOMER_RATING,
+    PACKAGE_ARRIVAL,
+    UPDATE_LOG
 }
 
 data class PendingDerrexWalkRequest(
@@ -179,6 +182,12 @@ class GameViewModel(
 
     private val _lastJobGrade = MutableStateFlow<JobGradeResult?>(null)
     val lastJobGrade: StateFlow<JobGradeResult?> = _lastJobGrade.asStateFlow()
+
+    private val _lastCustomerRating = MutableStateFlow<CustomerRatingSummary?>(null)
+    val lastCustomerRating: StateFlow<CustomerRatingSummary?> = _lastCustomerRating.asStateFlow()
+
+    private val _isProcessingPayment = MutableStateFlow(false)
+    val isProcessingPayment: StateFlow<Boolean> = _isProcessingPayment.asStateFlow()
 
     val settings: StateFlow<UserSettings> = saveRepository.userSettingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserSettings())
@@ -405,7 +414,7 @@ class GameViewModel(
         )
     )
 
-    private fun advanceMinuteTick() {
+    internal fun advanceMinuteTick() {
         weatherTickCounter++
         val lightningHit = _gameState.value.weather == WeatherType.STORM && Random.nextFloat() < 0.04f
         if (lightningHit) {
@@ -532,16 +541,28 @@ class GameViewModel(
                 }
             }
 
-            // Staff progression slowed by harsh weather + auto-pick Otomatis (null) jobs for idle techs
+            // Staff progression slowed by harsh weather + skill-based priority auto-pick with duplicate guard
             val weatherEff = nextWeather.efficiencyMultiplier
+            val assignedJobIds = updatedEmployees.mapNotNull { it.assignedJobId }.toMutableSet()
             for (i in updatedEmployees.indices) {
                 val emp = updatedEmployees[i]
                 if (emp.assignedJobId == null && (emp.role == EmployeeRole.INSTALL_TECH || emp.role == EmployeeRole.SERVICE_TECH)) {
-                    val autoIdx = updatedJobs.indexOfFirst {
-                        it.status != JobStatus.COMPLETED && !it.readyForPickup && it.assignedEmployeeId == null
+                    val candidates = updatedJobs.withIndex().filter { (_, j) ->
+                        j.status != JobStatus.COMPLETED && !j.readyForPickup && j.assignedEmployeeId == null && j.id !in assignedJobIds
                     }
-                    if (autoIdx >= 0) {
-                        val pickedJob = updatedJobs[autoIdx]
+                    val best = candidates.minByOrNull { (_, j) ->
+                        val emergencyRank = if (j.isEmergencyOutage) 0 else 1
+                        val roleMismatch = when (emp.role) {
+                            EmployeeRole.SERVICE_TECH -> if (j.type == JobType.SERVICE_REPAIR) 0 else 1
+                            EmployeeRole.INSTALL_TECH -> if (j.type == JobType.NEW_INSTALL || j.type == JobType.UPGRADE) 0 else 1
+                            EmployeeRole.CUSTOMER_SERVICE, EmployeeRole.CASHIER, EmployeeRole.ADMIN, EmployeeRole.OPS_MANAGER -> 1
+                        }
+                        val diffPenalty = (j.difficulty * 22 - emp.skill).coerceAtLeast(0)
+                        emergencyRank * 10_000 + roleMismatch * 1_000 + j.deadlineDay * 40 + diffPenalty
+                    }
+                    if (best != null) {
+                        val (autoIdx, pickedJob) = best
+                        assignedJobIds.add(pickedJob.id)
                         updatedEmployees[i] = emp.copy(assignedJobId = pickedJob.id)
                         updatedJobs[autoIdx] = pickedJob.copy(assignedEmployeeId = emp.id, status = JobStatus.IN_PROGRESS)
                     }
@@ -961,7 +982,7 @@ class GameViewModel(
                         // Slower patience drain while seated than standing
                         val seatBonus = if (npc.queueSlot == -1) 0.65f else 0.90f
                         val drained = (100f - (nextTicks * patienceDrainRate * seatBonus * 100f / npc.maxPatienceTicks.coerceAtLeast(60))).toInt().coerceIn(0, 100)
-                        if (drained <= 0 && !npc.isNanaySpecial) {
+                        if (drained <= 0 && !npc.isNanaySpecial && !npc.isCourier) {
                             angryWalkOutsAdded++
                             angryRepLoss += 3
                             angryNames += npc.name
@@ -1239,17 +1260,82 @@ class GameViewModel(
     }
 
     fun serveWaitingCounterCustomer() {
+        if (_isProcessingPayment.value) return
         val list = _npcAgents.value.toMutableList()
-        val idx = list.indexOfFirst { !it.isNanaySpecial && (it.state == NpcState.INTERACTING || it.state == NpcState.WAITING) }
+        val idx = list.indexOfFirst { !it.isNanaySpecial && !it.isCourier && !it.angryLeaving && (it.state == NpcState.INTERACTING || it.state == NpcState.WAITING) }
         if (idx < 0) {
             postBanner("Belum ada pelanggan yang mengantri di Konter Kasir.")
             return
         }
-        val npc = list[idx]
-        list[idx] = npc.copy(state = NpcState.TRANSACTION, waitTicks = 0, isSpeaking = false)
-        _npcAgents.value = list
-        audioManager.playSfx(SoundEffect.CASH_REGISTER)
-        postBanner("Melayani ${npc.name} di Konter Kasir...")
+        _isProcessingPayment.value = true
+        try {
+            val npc = list[idx]
+            val payAmt = npc.amountDue.coerceAtLeast(50_000L)
+            val method = npc.paymentMethod
+            val ticketNum = (npc.id.hashCode().and(0x3FF)).coerceIn(100, 999)
+            val serviceTitle = if (npc.intentRepair) "Servis Router WiFi" else "Pembayaran Tagihan WiFi"
+            val txCode = "POS-${_gameState.value.day}-$ticketNum"
+            list[idx] = npc.copy(state = NpcState.LEAVING, queueSlot = -1, waitTicks = 0, isSpeaking = false, bubbleText = "Makasih banyak!")
+            _npcAgents.value = list
+
+            val repGain = if (npc.patience >= 50) 2 else 1
+            val xpGain = if (npc.intentRepair) 45 else 30
+            _gameState.update { st ->
+                val nextBal = st.balance + payAmt
+                val tx = TransactionRecord(
+                    id = nextId("tx_pos"),
+                    txCode = txCode,
+                    customerId = npc.id,
+                    customerName = npc.name,
+                    packageName = serviceTitle,
+                    amount = payAmt,
+                    method = method,
+                    day = st.day,
+                    timeLabel = st.timeFormatted,
+                    dateLabel = st.dateFormatted,
+                    status = "Lunas",
+                    isVerified = true,
+                    isExpense = false,
+                    runningBalance = nextBal
+                )
+                st.copy(
+                    balance = nextBal,
+                    todayRevenue = st.todayRevenue + payAmt,
+                    monthlyRevenue = st.monthlyRevenue + payAmt,
+                    reputation = (st.reputation + repGain).coerceIn(0, 100),
+                    companyXp = st.companyXp + xpGain,
+                    technicianXp = st.technicianXp + xpGain,
+                    transactions = listOf(tx) + st.transactions.take(44),
+                    notifications = listOf("Pembayaran ${npc.name} diterima: ${formatRupiah(payAmt)} ($txCode)") + st.notifications.take(15)
+                )
+            }
+            val stars = if (npc.patience >= 70) 5 else if (npc.patience >= 35) 4 else 3
+            val comment = when (stars) {
+                5 -> "Wah, mantap & cepat banget! Makasih banyak ya, Mas!"
+                4 -> "Pelayanannya ramah dan rapi. Terima kasih!"
+                else -> "Akhirnya selesai juga. Terima kasih ya."
+            }
+            _lastCustomerRating.value = CustomerRatingSummary(
+                customerName = npc.name,
+                ticketCode = "#$ticketNum",
+                serviceTitle = serviceTitle,
+                comment = comment,
+                stars = stars,
+                sentimentLabel = if (stars == 5) "Puas banget!" else if (stars == 4) "Puas!" else "Cukup puas",
+                payoutAmount = payAmt,
+                reputationDelta = repGain,
+                xpDelta = xpGain,
+                portraitSeed = npc.shirtIndex + npc.hairIndex,
+                isFemale = npc.isFemale,
+                isPickupHandover = false
+            )
+            audioManager.playSfx(SoundEffect.CASH_REGISTER)
+            audioManager.playSfx(SoundEffect.PRINTER_RECEIPT)
+            _activeModal.value = ActiveModal.CUSTOMER_RATING
+            autosaveNow(syncCloud = false)
+        } finally {
+            _isProcessingPayment.value = false
+        }
     }
 
     fun setTransientCameraFocus(mode: CameraFocusMode, durationMs: Long = 2200L) {
@@ -1268,20 +1354,43 @@ class GameViewModel(
         _repairWorkState.update(transform)
     }
 
-    private fun buildRepairWorkStateForJob(job: JobOrder?): RepairWorkState {
+    internal fun buildRepairWorkStateForJob(job: JobOrder?): RepairWorkState {
+        val seed = (job?.id ?: "default_job").hashCode()
+        val rng = Random(seed)
+        val tierLabel = when ((job?.difficulty ?: 1).coerceIn(1, 5)) {
+            1 -> "Pemula"
+            2 -> "Normal"
+            3 -> "Menengah"
+            else -> "Profesional"
+        }
         val variant = when (job?.packageId) {
             "pkg_vip", "pkg_pro" -> RouterVariant.MESH_SIX_ANTENNA
             "pkg_family" -> RouterVariant.QUAD_ANTENNA
-            else -> RouterVariant.DUAL_ANTENNA
+            else -> RouterVariant.entries[rng.nextInt(RouterVariant.entries.size)]
         }
+        val rj45Standard = if (rng.nextBoolean()) "T568B" else "T568A"
+        val faultPool = listOf("cmp_cap", "cmp_r220", "cmp_r2k2", "cmp_ic")
+        val faultId = if (job?.deviceCondition == DeviceCondition.FAULTY_COMPONENT || (job?.difficulty ?: 1) >= 2) {
+            faultPool[rng.nextInt(faultPool.size)]
+        } else {
+            ""
+        }
+        val shuffledScrews = defaultRouterScrews().map { bolt ->
+            bolt.copy(headType = if (rng.nextBoolean()) ScrewHeadType.PHILLIPS else ScrewHeadType.FLAT)
+        }
+        val cableOrder = listOf(0, 1, 2, 3).shuffled(rng)
         val needsCleaning = job?.deviceCondition == DeviceCondition.DIRTY || job?.deviceCondition == DeviceCondition.FAULTY_COMPONENT
-        val hasFault = job?.deviceCondition == DeviceCondition.FAULTY_COMPONENT
         return RepairWorkState(
             activeTool = WorkbenchTool.OBENG,
             routerVariant = variant,
-            screws = defaultRouterScrews(),
-            components = defaultPcbComponents(damagedId = if (hasFault) "cmp_cap" else ""),
-            dustCleaned = !needsCleaning
+            screws = shuffledScrews,
+            components = defaultPcbComponents(damagedId = faultId),
+            dustCleaned = !needsCleaning,
+            minigameSeed = seed,
+            rj45Standard = rj45Standard,
+            faultComponentId = faultId.ifBlank { "cmp_cap" },
+            difficultyTier = tierLabel,
+            cableOrderSeed = cableOrder
         )
     }
 
@@ -1558,7 +1667,18 @@ class GameViewModel(
             FurnitureType.CASHIER_COUNTER -> {
                 onTutorialObjectTapped("CASHIER")
                 _activePose.value = "cashier"
-                _activeModal.value = ActiveModal.CASHIER
+                val st = _gameState.value
+                when {
+                    st.arrivingShipments.isNotEmpty() -> {
+                        _activeModal.value = ActiveModal.PACKAGE_ARRIVAL
+                    }
+                    hasWaitingCounterWork() -> {
+                        _activeModal.value = ActiveModal.CASHIER
+                    }
+                    else -> {
+                        postBanner("Konter kasir kosong — belum ada pelanggan menunggu.")
+                    }
+                }
             }
             FurnitureType.SUPPLY_RACK, FurnitureType.COMPONENT_DRAWER, FurnitureType.TOOL_CABINET -> {
                 onTutorialObjectTapped("RACK")
@@ -2355,18 +2475,14 @@ class GameViewModel(
             val updatedBills = st.bills.toMutableList()
             val updatedEmployees = st.employees.toMutableList()
 
-            // Process Arriving Supplier Shipments
-            var nextInv = st.inventory
+            // Arriving supplier shipments now wait at counter with a courier NPC for player acceptance
+            val nextInv = st.inventory
             val stillInTransit = mutableListOf<StockShipment>()
+            val newlyArrived = st.arrivingShipments.toMutableList()
             for (ship in st.pendingShipments) {
                 if (nextDay >= ship.arrivalDay) {
-                    nextInv = nextInv.copy(
-                        routers = nextInv.routers + ship.routers,
-                        fiberCables = nextInv.fiberCables + ship.cables,
-                        connectors = nextInv.connectors + ship.connectors,
-                        modems = nextInv.modems + ship.modems
-                    )
-                    newNotifs.add("Kiriman stok dari ${ship.supplierName} tiba di kantor!")
+                    newlyArrived.add(ship)
+                    newNotifs.add("Kurir mengantar paket stok dari ${ship.supplierName}! Terima di Kasir.")
                 } else {
                     stillInTransit.add(ship)
                 }
@@ -2578,6 +2694,7 @@ class GameViewModel(
                 weather = nextWeather,
                 inventory = nextInv,
                 pendingShipments = stillInTransit,
+                arrivingShipments = newlyArrived,
                 customers = updatedCustomers,
                 jobs = keptJobs,
                 employees = updatedEmployees,
@@ -2605,8 +2722,99 @@ class GameViewModel(
         nanayVisitedDay = 0
         nanayWaitingCounterTriggered = false
         nanayDerrexWalkPending = false
-        _npcAgents.update { npcs -> npcs.filterNot { it.isNanaySpecial } }
+        _npcAgents.update { npcs ->
+            val kept = npcs.filterNot { it.isNanaySpecial }.toMutableList()
+            if (_gameState.value.arrivingShipments.isNotEmpty() && kept.none { it.isCourier }) {
+                val counter = _gameState.value.furniture.firstOrNull { it.type == FurnitureType.CASHIER_COUNTER }
+                val radC = Math.toRadians((counter?.rotationDeg ?: 90).toDouble()).toFloat()
+                val cx = (counter?.gridX ?: -1.35f) - sin(radC) * 0.92f
+                val cz = (counter?.gridZ ?: 1.35f) - cos(radC) * 0.92f
+                kept += NpcCustomerAgent(
+                    id = nextId("courier"),
+                    name = "Kurir Paket",
+                    isFemale = false,
+                    shirtIndex = 3,
+                    hairIndex = 1,
+                    state = NpcState.INTERACTING,
+                    x = cx,
+                    z = cz,
+                    yaw = (counter?.rotationDeg ?: 90).toFloat(),
+                    carryingRouter = true,
+                    outfitStyle = NpcOutfitStyle.WORK_SHIRT,
+                    ageGroup = NpcAgeGroup.ADULT,
+                    queueSlot = 0,
+                    patience = 100,
+                    maxPatienceTicks = 9999,
+                    bubbleText = "Permisi, paket stok tiba!",
+                    bubbleTimerTicks = 60,
+                    isCourier = true
+                )
+            }
+            kept
+        }
         autosaveNow(syncCloud = true)
+    }
+
+    fun hasWaitingCounterWork(): Boolean {
+        val st = _gameState.value
+        val hasNpc = _npcAgents.value.any {
+            !it.isNanaySpecial && !it.angryLeaving &&
+                (it.state == NpcState.INTERACTING || it.state == NpcState.WAITING || it.state == NpcState.TRANSACTION)
+        }
+        val hasPickup = st.jobs.any { it.readyForPickup && it.status != JobStatus.COMPLETED }
+        val hasPendingTx = st.transactions.any { !it.isVerified && it.method == PaymentMethod.TRANSFER }
+        val hasUnpaid = st.customers.any { it.hasUnpaidBill || it.status == CustomerStatus.DUE_SOON }
+        return hasNpc || hasPickup || hasPendingTx || hasUnpaid || st.arrivingShipments.isNotEmpty()
+    }
+
+    fun receiveArrivingShipment(shipmentId: String) {
+        val stNow = _gameState.value
+        val ship = stNow.arrivingShipments.firstOrNull { it.id == shipmentId } ?: stNow.arrivingShipments.firstOrNull() ?: return
+        _gameState.update { st ->
+            val rem = st.arrivingShipments.filterNot { it.id == ship.id }
+            st.copy(
+                inventory = st.inventory.copy(
+                    routers = st.inventory.routers + ship.routers,
+                    fiberCables = st.inventory.fiberCables + ship.cables,
+                    connectors = st.inventory.connectors + ship.connectors,
+                    modems = st.inventory.modems + ship.modems
+                ),
+                arrivingShipments = rem,
+                notifications = listOf("Paket ${ship.supplierName} diterima ke gudang!") + st.notifications.take(15)
+            )
+        }
+        if (_gameState.value.arrivingShipments.isEmpty()) {
+            _npcAgents.update { npcs ->
+                npcs.map { if (it.isCourier) it.copy(state = NpcState.LEAVING, queueSlot = -1, bubbleText = "Terima kasih!", isCourier = true) else it }
+            }
+        }
+        audioManager.playSfx(SoundEffect.MINIGAME_SUCCESS)
+        postBanner("Paket diterima: +${ship.routers}R +${ship.cables}K +${ship.connectors}C +${ship.modems}M")
+        _activeModal.value = if (_gameState.value.arrivingShipments.isNotEmpty()) ActiveModal.PACKAGE_ARRIVAL else ActiveModal.NONE
+        autosaveNow(syncCloud = false)
+    }
+
+    fun deferArrivingShipment() {
+        _activeModal.value = ActiveModal.NONE
+        postBanner("Paket masih menunggu kurir di Konter Kasir.")
+    }
+
+    fun dismissCustomerRatingAndAdvance() {
+        _lastCustomerRating.value = null
+        val nextNpcWaiting = _npcAgents.value.any {
+            !it.isNanaySpecial && !it.isCourier && !it.angryLeaving &&
+                (it.state == NpcState.INTERACTING || it.state == NpcState.WAITING)
+        }
+        val nextPickupReady = _gameState.value.jobs.any { it.readyForPickup && it.status != JobStatus.COMPLETED }
+        _activeModal.value = when {
+            _gameState.value.arrivingShipments.isNotEmpty() -> ActiveModal.PACKAGE_ARRIVAL
+            nextNpcWaiting || nextPickupReady -> ActiveModal.CASHIER
+            else -> ActiveModal.NONE
+        }
+        if (_activeModal.value == ActiveModal.NONE) {
+            _activePose.value = "idle"
+            _cameraFocusMode.value = CameraFocusMode.DEFAULT
+        }
     }
 
     // --- PC & BUSINESS ACTIONS ---
@@ -2647,44 +2855,71 @@ class GameViewModel(
     }
 
     fun processOfflineCashierPayment(customerId: String, method: PaymentMethod) {
-        audioManager.playSfx(SoundEffect.CASH_REGISTER)
-        var createdTx: TransactionRecord? = null
-        _gameState.update { st ->
-            val cust = st.customers.firstOrNull { it.id == customerId } ?: return@update st
-            val pkgName = st.packages.firstOrNull { it.id == cust.packageId }?.name ?: "Nayrex Fiber"
-            val nextBal = st.balance + cust.monthlyFee
-            val tx = TransactionRecord(
-                id = nextId("tx"),
-                txCode = "KSR-${st.day}-${Random.nextInt(1000, 9999)}",
-                customerId = cust.id,
-                customerName = cust.name,
-                packageName = pkgName,
-                amount = cust.monthlyFee,
-                method = method,
-                day = st.day,
-                timeLabel = st.timeFormatted,
-                dateLabel = st.dateFormatted,
-                status = "Lunas",
-                isVerified = true,
-                isExpense = false,
-                runningBalance = nextBal
-            )
-            createdTx = tx
-            st.copy(
-                balance = nextBal,
-                todayRevenue = st.todayRevenue + cust.monthlyFee,
-                monthlyRevenue = st.monthlyRevenue + cust.monthlyFee,
-                customers = st.customers.map {
-                    if (it.id == customerId) it.copy(status = CustomerStatus.ACTIVE, hasUnpaidBill = false, lastPaidDay = st.day) else it
-                },
-                transactions = listOf(tx) + st.transactions.take(44)
-            )
+        if (_isProcessingPayment.value) return
+        _isProcessingPayment.value = true
+        try {
+            var createdTx: TransactionRecord? = null
+            var custName = "Pelanggan"
+            var pkgLabel = "Nayrex Fiber"
+            var paidAmount = 0L
+            _gameState.update { st ->
+                val cust = st.customers.firstOrNull { it.id == customerId } ?: return@update st
+                if (!cust.hasUnpaidBill && cust.status != CustomerStatus.DUE_SOON) return@update st
+                custName = cust.name
+                pkgLabel = st.packages.firstOrNull { it.id == cust.packageId }?.name ?: "Nayrex Fiber"
+                paidAmount = cust.monthlyFee
+                val nextBal = st.balance + cust.monthlyFee
+                val tx = TransactionRecord(
+                    id = nextId("tx"),
+                    txCode = "KSR-${st.day}-${Random.nextInt(1000, 9999)}",
+                    customerId = cust.id,
+                    customerName = cust.name,
+                    packageName = pkgLabel,
+                    amount = cust.monthlyFee,
+                    method = method,
+                    day = st.day,
+                    timeLabel = st.timeFormatted,
+                    dateLabel = st.dateFormatted,
+                    status = "Lunas",
+                    isVerified = true,
+                    isExpense = false,
+                    runningBalance = nextBal
+                )
+                createdTx = tx
+                st.copy(
+                    balance = nextBal,
+                    todayRevenue = st.todayRevenue + cust.monthlyFee,
+                    monthlyRevenue = st.monthlyRevenue + cust.monthlyFee,
+                    reputation = (st.reputation + 1).coerceIn(0, 100),
+                    companyXp = st.companyXp + 25,
+                    customers = st.customers.map {
+                        if (it.id == customerId) it.copy(status = CustomerStatus.ACTIVE, hasUnpaidBill = false, lastPaidDay = st.day) else it
+                    },
+                    transactions = listOf(tx) + st.transactions.take(44)
+                )
+            }
+            if (createdTx != null) {
+                audioManager.playSfx(SoundEffect.CASH_REGISTER)
+                audioManager.playSfx(SoundEffect.PRINTER_RECEIPT)
+                _selectedReceipt.value = createdTx
+                _lastCustomerRating.value = CustomerRatingSummary(
+                    customerName = custName,
+                    ticketCode = createdTx.txCode,
+                    serviceTitle = "Tagihan $pkgLabel",
+                    comment = "Pembayaran lancar! Internet Nayrex memang mantap.",
+                    stars = 5,
+                    sentimentLabel = "Puas banget!",
+                    payoutAmount = paidAmount,
+                    reputationDelta = 1,
+                    xpDelta = 25,
+                    portraitSeed = custName.hashCode().and(0xFF)
+                )
+                _activeModal.value = ActiveModal.CUSTOMER_RATING
+                autosaveNow(syncCloud = false)
+            }
+        } finally {
+            _isProcessingPayment.value = false
         }
-        if (createdTx != null) {
-            _selectedReceipt.value = createdTx
-            _activeModal.value = ActiveModal.RECEIPT
-        }
-        autosaveNow(syncCloud = false)
     }
 
     fun buyInventory(
@@ -3724,40 +3959,63 @@ class GameViewModel(
     }
 
     fun handoverCompletedPickupJob(jobId: String) {
+        if (_isProcessingPayment.value) return
         val job = _gameState.value.jobs.firstOrNull { it.id == jobId && it.readyForPickup && it.status != JobStatus.COMPLETED } ?: return
-        val payAmt = job.effectiveFee
-        _gameState.update { st ->
-            val nextBal = st.balance + payAmt
-            val tx = TransactionRecord(
-                id = nextId("tx_pickup"),
-                txCode = "AMB-${st.day}-${Random.nextInt(1000, 9999)}",
-                customerId = job.customerId,
+        _isProcessingPayment.value = true
+        try {
+            val payAmt = job.effectiveFee
+            val code = "AMB-${_gameState.value.day}-${(job.id.hashCode().and(0x3FF)).coerceIn(100, 999)}"
+            _gameState.update { st ->
+                val nextBal = st.balance + payAmt
+                val tx = TransactionRecord(
+                    id = nextId("tx_pickup"),
+                    txCode = code,
+                    customerId = job.customerId,
+                    customerName = job.customerName,
+                    packageName = "Ambil Servis (${if (job.bargainWarrantyIncluded) "Garansi" else "Reguler"})",
+                    amount = payAmt,
+                    method = PaymentMethod.QRIS,
+                    day = st.day,
+                    timeLabel = st.timeFormatted,
+                    dateLabel = st.dateFormatted,
+                    status = "Lunas (Serah Terima)",
+                    isVerified = true,
+                    isExpense = false,
+                    runningBalance = nextBal
+                )
+                st.copy(
+                    balance = nextBal,
+                    todayRevenue = st.todayRevenue + payAmt,
+                    monthlyRevenue = st.monthlyRevenue + payAmt,
+                    todayJobsCompleted = st.todayJobsCompleted + 1,
+                    reputation = (st.reputation + 2).coerceIn(0, 100),
+                    companyXp = st.companyXp + 45,
+                    technicianXp = st.technicianXp + 45,
+                    jobs = st.jobs.map { if (it.id == jobId) it.copy(status = JobStatus.COMPLETED, readyForPickup = false) else it },
+                    transactions = listOf(tx) + st.transactions.take(44),
+                    notifications = listOf("Router ${job.customerName} diserahkan! +${formatRupiah(payAmt)}.") + st.notifications.take(15)
+                )
+            }
+            _lastCustomerRating.value = CustomerRatingSummary(
                 customerName = job.customerName,
-                packageName = "Ambil Servis (${if (job.bargainWarrantyIncluded) "Garansi" else "Reguler"})",
-                amount = payAmt,
-                method = PaymentMethod.QRIS,
-                day = st.day,
-                timeLabel = st.timeFormatted,
-                dateLabel = st.dateFormatted,
-                status = "Lunas (Serah Terima)",
-                isVerified = true,
-                isExpense = false,
-                runningBalance = nextBal
+                ticketCode = "#$code",
+                serviceTitle = job.type.label,
+                comment = "Wah, nyala lagi! Makasih banyak ya, Mas!",
+                stars = 5,
+                sentimentLabel = "Puas banget!",
+                payoutAmount = payAmt,
+                reputationDelta = 2,
+                xpDelta = 45,
+                portraitSeed = job.customerName.hashCode().and(0xFF),
+                isPickupHandover = true
             )
-            st.copy(
-                balance = nextBal,
-                todayRevenue = st.todayRevenue + payAmt,
-                monthlyRevenue = st.monthlyRevenue + payAmt,
-                todayJobsCompleted = st.todayJobsCompleted + 1,
-                reputation = (st.reputation + 2).coerceIn(0, 100),
-                jobs = st.jobs.map { if (it.id == jobId) it.copy(status = JobStatus.COMPLETED, readyForPickup = false) else it },
-                transactions = listOf(tx) + st.transactions.take(44),
-                notifications = listOf("Router ${job.customerName} diserahkan! +${formatRupiah(payAmt)}.") + st.notifications.take(15)
-            )
+            audioManager.playSfx(SoundEffect.CASH_REGISTER)
+            audioManager.playSfx(SoundEffect.PRINTER_RECEIPT)
+            _activeModal.value = ActiveModal.CUSTOMER_RATING
+            autosaveNow(syncCloud = false)
+        } finally {
+            _isProcessingPayment.value = false
         }
-        audioManager.playSfx(SoundEffect.CASH_REGISTER)
-        audioManager.playSfx(SoundEffect.PRINTER_RECEIPT)
-        postBanner("Serah terima selesai: ${formatRupiah(payAmt)}")
     }
 
     // --- DYNAMIC BUSINESS EVENTS (8 EVENTS) ---

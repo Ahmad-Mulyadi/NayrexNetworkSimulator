@@ -131,6 +131,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
     )
 
     private val npcVisualMap = mutableMapOf<String, NpcVisualState>()
+    private val empVisualMap = mutableMapOf<String, NpcVisualState>()
 
     private fun shortestAngleDelta(fromDeg: Float, toDeg: Float): Float {
         var diff = ((toDeg - fromDeg) % 360f + 540f) % 360f - 180f
@@ -154,7 +155,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         surfaceHeight = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
         val ratio = surfaceWidth.toFloat() / surfaceHeight.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 16.0f, ratio, 0.5f, 180f)
+        Matrix.perspectiveM(projMatrix, 0, 16.0f, ratio, 0.5f, 320f)
     }
 
     fun resetPlayerForScene(mode: GameSceneMode) {
@@ -634,64 +635,119 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             }
         }
 
-        s.employees.forEachIndexed { idx, emp ->
-            if (emp.assignedJobId == null) {
-                var eX = emp.deskX
-                var eZ = emp.deskZ
-                var eYaw = 180f
-                var eWalk = 0f
-                var ePose = "typing"
-                val isCashierStaff = emp.role == EmployeeRole.CASHIER || emp.role == EmployeeRole.ADMIN
+        val benchStations = s.furniture.filter {
+            it.type == FurnitureType.REPAIR_BENCH || it.type == FurnitureType.TECH_DESK || it.type == FurnitureType.PC_DESK
+        }
+        val activeEmpIds = s.employees.map { it.id }.toSet()
+        empVisualMap.keys.retainAll(activeEmpIds)
 
-                if (isCashierStaff && counterFurn != null) {
-                    val radC = Math.toRadians(counterFurn.rotationDeg.toDouble()).toFloat()
-                    eX = counterFurn.gridX + sin(radC) * 0.78f
-                    eZ = counterFurn.gridZ + cos(radC) * 0.78f
-                    eYaw = (counterFurn.rotationDeg + 180f) % 360f
-                    ePose = if (hasCounterQueue) "cashier" else "cleaning_desk"
-                } else {
-                    val activityIndex = ((animTime + idx * 4.1f) / 8.5f).toInt() % 3
-                    when (activityIndex) {
-                        0 -> {
-                            // Sweeping workshop floor with broom prop
-                            val sweepSweep = sin(animTime * 0.85f + idx)
-                            eX = (0.35f + idx * 0.48f + sweepSweep * 0.35f).coerceIn(-s.officeLevel.halfWidth + 0.9f, s.officeLevel.halfWidth - 0.9f)
-                            eZ = (0.85f + cos(animTime * 0.65f + idx) * 0.45f).coerceIn(-s.officeLevel.halfDepth + 0.9f, s.officeLevel.halfDepth - 0.9f)
-                            eYaw = (animTime * 18f + idx * 55f) % 360f
-                            eWalk = 0.28f
-                            ePose = "sweeping"
-                        }
-                        1 if rackFurn != null -> {
-                            // Inspecting stock on SUPPLY_RACK
-                            val radR = Math.toRadians(rackFurn.rotationDeg.toDouble()).toFloat()
-                            eX = rackFurn.gridX + sin(radR) * 0.72f + (idx - 0.5f) * 0.22f
-                            eZ = rackFurn.gridZ + cos(radR) * 0.72f
-                            eYaw = (rackFurn.rotationDeg + 180f) % 360f
-                            ePose = "inspect_rack"
-                        }
-                        else -> {
-                            // Wiping/cleaning desk or repair station
-                            ePose = if (emp.role == EmployeeRole.SERVICE_TECH || emp.role == EmployeeRole.INSTALL_TECH) "repairing" else "cleaning_desk"
-                        }
+        var occupiedBenchCount = 0
+        s.employees.forEachIndexed { idx, emp ->
+            var targetX = emp.deskX
+            var targetZ = emp.deskZ
+            var targetYaw = 180f
+            var targetPose = "typing"
+            val isCashierStaff = emp.role == EmployeeRole.CASHIER || emp.role == EmployeeRole.ADMIN
+
+            if (emp.assignedJobId != null) {
+                // Assigned employees remain ALWAYS visible and walk to their own free workbench/tech desk slot!
+                val bench = benchStations.getOrNull(occupiedBenchCount % benchStations.size.coerceAtLeast(1))
+                occupiedBenchCount++
+                if (bench != null) {
+                    val radB = Math.toRadians(bench.rotationDeg.toDouble()).toFloat()
+                    val sideOffset = ((idx % 2) - 0.5f) * 0.42f
+                    targetX = (bench.gridX + sin(radB) * 0.76f + cos(radB) * sideOffset)
+                        .coerceIn(-s.officeLevel.halfWidth + 0.7f, s.officeLevel.halfWidth - 0.7f)
+                    targetZ = (bench.gridZ + cos(radB) * 0.76f - sin(radB) * sideOffset)
+                        .coerceIn(-s.officeLevel.halfDepth + 0.7f, s.officeLevel.halfDepth - 0.7f)
+                    targetYaw = (bench.rotationDeg + 180f) % 360f
+                }
+                targetPose = if (emp.role == EmployeeRole.INSTALL_TECH || emp.role == EmployeeRole.SERVICE_TECH) "repairing" else "typing"
+            } else if (isCashierStaff && counterFurn != null) {
+                val radC = Math.toRadians(counterFurn.rotationDeg.toDouble()).toFloat()
+                targetX = counterFurn.gridX + sin(radC) * 0.78f
+                targetZ = counterFurn.gridZ + cos(radC) * 0.78f
+                targetYaw = (counterFurn.rotationDeg + 180f) % 360f
+                targetPose = if (hasCounterQueue) "cashier" else "cleaning_desk"
+            } else {
+                // Natural varied idle schedule with real walking targets (never teleporting)
+                val activityIndex = ((animTime + idx * 4.7f) / 10.0f).toInt() % 4
+                when (activityIndex) {
+                    0 -> {
+                        val sweepPhase = sin(animTime * 0.70f + idx * 1.4f)
+                        targetX = (0.25f + (idx % 2) * 0.9f + sweepPhase * 0.65f)
+                            .coerceIn(-s.officeLevel.halfWidth + 0.9f, s.officeLevel.halfWidth - 0.9f)
+                        targetZ = (0.85f + cos(animTime * 0.55f + idx) * 0.55f)
+                            .coerceIn(-s.officeLevel.halfDepth + 0.9f, s.officeLevel.halfDepth - 0.9f)
+                        targetYaw = if (sweepPhase >= 0f) 90f else 270f
+                        targetPose = "sweeping"
+                    }
+                    1 if rackFurn != null -> {
+                        val radR = Math.toRadians(rackFurn.rotationDeg.toDouble()).toFloat()
+                        targetX = rackFurn.gridX + sin(radR) * 0.76f + (idx % 2 - 0.5f) * 0.36f
+                        targetZ = rackFurn.gridZ + cos(radR) * 0.76f
+                        targetYaw = (rackFurn.rotationDeg + 180f) % 360f
+                        targetPose = "inspect_rack"
+                    }
+                    2 if benchStations.isNotEmpty() -> {
+                        val bench = benchStations[idx % benchStations.size]
+                        val radB = Math.toRadians(bench.rotationDeg.toDouble()).toFloat()
+                        targetX = bench.gridX + sin(radB) * 0.76f
+                        targetZ = bench.gridZ + cos(radB) * 0.76f
+                        targetYaw = (bench.rotationDeg + 180f) % 360f
+                        targetPose = "cleaning_desk"
+                    }
+                    else -> {
+                        // Brief rest / inspecting waiting room area
+                        targetX = (-s.officeLevel.halfWidth + 1.9f + (idx % 2) * 0.75f)
+                            .coerceIn(-s.officeLevel.halfWidth + 0.8f, s.officeLevel.halfWidth - 0.8f)
+                        targetZ = (1.65f + (idx % 3) * 0.35f)
+                            .coerceIn(-s.officeLevel.halfDepth + 0.8f, s.officeLevel.halfDepth - 0.8f)
+                        targetYaw = 155f
+                        targetPose = "idle"
                     }
                 }
-
-                val eLod = Asset3dManager.computeLod(s.graphicsQuality, eX, eZ, camX, camZ)
-                drawCharacter(
-                    x = eX,
-                    z = eZ,
-                    yaw = eYaw,
-                    walk = if (eWalk > 0.05f) animTime * 3.5f else 0f,
-                    pose = ePose,
-                    shirtR = 0.16f,
-                    shirtG = 0.64f,
-                    shirtB = 0.46f,
-                    isUniform = true,
-                    variantSeed = idx + 1,
-                    lod = eLod,
-                    walkBlend = eWalk
-                )
             }
+
+            // Smoothly interpolate employee position & yaw so transitions between tasks always WALK visibly
+            val vis = empVisualMap.getOrPut(emp.id) {
+                NpcVisualState(targetX, targetZ, targetYaw, 0f, 0f, 0f)
+            }
+            val dx = targetX - vis.x
+            val dz = targetZ - vis.z
+            val dist = sqrt(dx * dx + dz * dz)
+            val smoothDt = (1f / s.targetFps.coerceIn(30, 60)).coerceAtLeast(0.016f)
+            val maxStep = smoothDt * 2.15f
+            if (dist > 0.08f) {
+                val moveRatio = (maxStep / dist).coerceAtMost(1f)
+                vis.x += dx * moveRatio
+                vis.z += dz * moveRatio
+                val moveYaw = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                vis.yaw += shortestAngleDelta(vis.yaw, moveYaw) * (smoothDt * 8f).coerceAtMost(1f)
+                vis.walkPhase += smoothDt * 6.8f
+                vis.walkBlend = (vis.walkBlend + smoothDt * 5f).coerceAtMost(1f)
+            } else {
+                vis.x = targetX
+                vis.z = targetZ
+                vis.yaw += shortestAngleDelta(vis.yaw, targetYaw) * (smoothDt * 7f).coerceAtMost(1f)
+                vis.walkBlend = (vis.walkBlend - smoothDt * 5f).coerceAtLeast(0f)
+            }
+            val activePoseNow = if (dist > 0.32f && targetPose != "sweeping") "idle" else targetPose
+            val eLod = Asset3dManager.computeLod(s.graphicsQuality, vis.x, vis.z, camX, camZ)
+            drawCharacter(
+                x = vis.x,
+                z = vis.z,
+                yaw = vis.yaw,
+                walk = if (vis.walkBlend > 0.05f) vis.walkPhase else 0f,
+                pose = activePoseNow,
+                shirtR = 0.16f,
+                shirtG = 0.64f,
+                shirtB = 0.46f,
+                isUniform = true,
+                variantSeed = idx + 1,
+                lod = eLod,
+                walkBlend = vis.walkBlend
+            )
         }
 
         val shirtPalette = listOf(
@@ -778,7 +834,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 lod = npcLod,
                 walkBlend = vis.walkBlend,
                 isNanaySpecial = npc.isNanaySpecial,
-                nanayVariant = npc.nanayOutfitVariant
+                nanayVariant = npc.nanayOutfitVariant,
+                isCourier = npc.isCourier
             )
             if (npc.isNanaySpecial && npc.nanayActivity == NanayActivityMode.WEDDING_CEREMONY) {
                 shader.drawMesh(MeshLibrary.unitCylinder, vis.x - 0.85f, 1.05f, vis.z - 0.55f, 0.12f, 2.1f, 0.12f, 0f, 0.96f, 0.88f, 0.68f)
@@ -900,7 +957,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         elevationY: Float = 0f,
         walkBlend: Float = if (walk > 0.01f) 1f else 0f,
         isNanaySpecial: Boolean = false,
-        nanayVariant: String = "casual"
+        nanayVariant: String = "casual",
+        isCourier: Boolean = false
     ) {
         val sitting = pose == "typing"
         val repairing = pose == "repairing"
@@ -1026,18 +1084,38 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                     val carryY = elevationY + (midLy * charScale - 0.028f)
                     val carryZ = z + (-midLx * sin(yawRad) + midLz * cos(yawRad)) * charScale
 
-                    val carriedRouter = GlbAssetRegistry.getRouterClosedModel()
-                    if (carriedRouter != null) {
-                        val targetWidth = (handSpanWorld + 0.06f).coerceIn(0.32f, 0.40f)
-                        val rs = targetWidth / carriedRouter.sizeX
-                        shader.drawGlbModel(carriedRouter, carryX, carryY, carryZ, rs, rs, rs, rotY = yaw + 180f)
+                    if (isCourier) {
+                        // Corrugated cardboard delivery parcel with packing tape & label sticker
+                        drawCharacterPart(MeshLibrary.unitBeveledBox, carryX, carryY + 0.08f, carryZ, yaw, 0f, 0f, 0f, 0.36f, 0.28f, 0.30f, 0.78f, 0.58f, 0.36f, tex = TexId.WOOD_WARM)
+                        drawCharacterPart(MeshLibrary.unitCube, carryX, carryY + 0.225f, carryZ, yaw, 0f, 0f, 0f, 0.37f, 0.02f, 0.08f, 0.90f, 0.84f, 0.68f)
+                        drawCharacterPart(MeshLibrary.unitCube, carryX, carryY + 0.09f, carryZ, yaw, 0f, 0f, 0.155f, 0.14f, 0.10f, 0.015f, 0.95f, 0.96f, 0.98f)
+                        drawCharacterPart(MeshLibrary.unitCube, carryX, carryY + 0.09f, carryZ, yaw, 0f, 0f, -0.155f, 0.37f, 0.05f, 0.015f, 0.94f, 0.72f, 0.18f)
                     } else {
-                        drawCharacterPart(Asset3dManager.getMesh("router_shell", lod), carryX, carryY + 0.05f, carryZ, yaw, 0f, 0f, 0f, 0.36f, 0.12f, 0.24f, 0.14f, 0.68f, 0.92f, emissive = 0.22f, tex = TexId.PLASTIC_ROUGH)
+                        val carriedRouter = GlbAssetRegistry.getRouterClosedModel()
+                        if (carriedRouter != null) {
+                            val targetWidth = (handSpanWorld + 0.06f).coerceIn(0.32f, 0.40f)
+                            val rs = targetWidth / carriedRouter.sizeX
+                            shader.drawGlbModel(carriedRouter, carryX, carryY, carryZ, rs, rs, rs, rotY = yaw + 180f)
+                        } else {
+                            drawCharacterPart(Asset3dManager.getMesh("router_shell", lod), carryX, carryY + 0.05f, carryZ, yaw, 0f, 0f, 0f, 0.36f, 0.12f, 0.24f, 0.14f, 0.68f, 0.92f, emissive = 0.22f, tex = TexId.PLASTIC_ROUGH)
+                        }
                     }
                 } else if (pose == "sweeping") {
-                    val broomSweep = sin(animTime * 4.2f) * 0.18f
-                    drawCharacterPart(MeshLibrary.unitCylinder, x, elevationY, z, yaw, 0.12f + broomSweep, 0.66f * heightScale, 0.36f, 0.045f, 1.18f, 0.045f, 0.68f, 0.48f, 0.26f, rotX = 28f, tex = TexId.WOOD_WARM)
-                    drawCharacterPart(MeshLibrary.unitBeveledBox, x, elevationY, z, yaw, 0.12f + broomSweep, 0.10f * heightScale, 0.60f, 0.26f, 0.12f, 0.09f, 0.92f, 0.78f, 0.32f, tex = TexId.FABRIC_WEAVE)
+                    // Rigidly joined broom: compute ferrule collar & bristle head directly along the tilted handle axis
+                    val broomSweep = sin(animTime * 4.2f) * 0.14f
+                    val handleLen = 1.08f
+                    val tiltDeg = -22f
+                    val tiltRad = Math.toRadians(tiltDeg.toDouble()).toFloat()
+                    val cx = 0.12f + broomSweep
+                    val cy = 0.60f * heightScale
+                    val cz = 0.42f
+                    val bottomY = cy - (handleLen * 0.5f) * cos(tiltRad)
+                    val bottomZ = cz + (handleLen * 0.5f) * sin(tiltRad)
+                    drawCharacterPart(MeshLibrary.unitCylinder, x, elevationY, z, yaw, cx, cy, cz, 0.042f, handleLen, 0.042f, 0.68f, 0.48f, 0.26f, rotX = tiltDeg, tex = TexId.WOOD_WARM)
+                    // Metallic ferrule collar joining handle tip to bristle head
+                    drawCharacterPart(MeshLibrary.unitCylinder, x, elevationY, z, yaw, cx, bottomY + 0.03f, bottomZ, 0.068f, 0.065f, 0.056f, 0.72f, 0.76f, 0.80f, rotX = tiltDeg, tex = TexId.BRUSHED_METAL)
+                    // Bristle head anchored flush under the collar
+                    drawCharacterPart(MeshLibrary.unitBeveledBox, x, elevationY, z, yaw, cx, bottomY - 0.04f, bottomZ + 0.01f, 0.28f, 0.14f, 0.085f, 0.90f, 0.76f, 0.30f, rotX = tiltDeg * 0.35f, tex = TexId.FABRIC_WEAVE)
                 } else if (pose == "cleaning_desk") {
                     val wipeMove = sin(animTime * 5.2f) * 0.14f
                     drawCharacterPart(MeshLibrary.unitBeveledBox, x, elevationY, z, yaw, 0.18f + wipeMove, 0.86f * heightScale, 0.38f, 0.16f, 0.04f, 0.16f, 0.24f, 0.78f, 0.96f, tex = TexId.FABRIC_WEAVE)
@@ -1414,8 +1492,8 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
         }
 
         // Right-Hand-Only 3D Technician Hand (Low Poly Right Hand GLB + Nayrex sleeve) & Active Precision Tool over ESD Mat
-        val handBobX = sin(animTime * 2.5f) * 0.07f
-        val handBobY = abs(sin(animTime * 5.0f)) * 0.025f
+        val handBobX = sin(animTime * 2.4f) * 0.045f
+        val handBobY = abs(sin(animTime * 4.8f)) * 0.020f
         val activeTool = s.repairWorkState.activeTool
         val selectedBolt = s.repairWorkState.screws.getOrNull(s.repairWorkState.selectedScrewIndex)
         val screwTracking = s.activeMinigame == MinigameType.ROUTER_TROUBLESHOOTING &&
@@ -1432,19 +1510,22 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
                 s.activeMinigame == MinigameType.SOLDERING
             )
         val rightX = when {
-            screwTracking -> selectedBolt.localX * 1.05f + 0.14f
-            compTracking -> selectedComp.localX * 1.05f + 0.18f
-            else -> 0.36f + handBobX
+            screwTracking -> selectedBolt.localX * 1.05f + 0.08f
+            compTracking -> selectedComp.localX * 1.05f + 0.10f
+            activeTool == WorkbenchTool.CRIMPING -> 0.16f + handBobX * 0.6f
+            else -> 0.28f + handBobX
         }
         val rightY = when {
-            screwTracking -> 0.54f - selectedBolt.turnProgress * 0.04f
-            compTracking -> 0.42f + handBobY * 0.6f
-            else -> 0.36f + handBobY
+            screwTracking -> 0.50f - selectedBolt.turnProgress * 0.045f
+            compTracking -> 0.40f + handBobY * 0.5f
+            activeTool == WorkbenchTool.CRIMPING -> 0.38f + handBobY * 0.5f
+            else -> 0.34f + handBobY
         }
         val rightZ = when {
-            screwTracking -> selectedBolt.localZ * 1.05f + 0.22f
-            compTracking -> selectedComp.localZ * 1.05f + 0.28f
-            else -> 0.46f
+            screwTracking -> selectedBolt.localZ * 1.05f + 0.26f
+            compTracking -> selectedComp.localZ * 1.05f + 0.30f
+            activeTool == WorkbenchTool.CRIMPING -> 0.42f
+            else -> 0.48f
         }
         val toolSpin = if (screwTracking) selectedBolt.turnProgress * 720f else 0f
 
@@ -1454,7 +1535,7 @@ class NayrexGlRenderer : GLSurfaceView.Renderer {
             baseX = rightX,
             baseY = rightY,
             baseZ = rightZ,
-            yaw = if (screwTracking) -8f else -18f,
+            yaw = if (screwTracking) -4f else -10f,
             gripCurl = 0.92f,
             tool = activeTool,
             animTime = animTime,

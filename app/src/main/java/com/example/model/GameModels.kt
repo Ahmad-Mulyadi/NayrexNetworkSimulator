@@ -285,7 +285,8 @@ data class NpcCustomerAgent(
     val maxPatienceTicks: Int = 180,
     val bubbleText: String = "",
     val bubbleTimerTicks: Int = 0,
-    val angryLeaving: Boolean = false
+    val angryLeaving: Boolean = false,
+    val isCourier: Boolean = false
 )
 
 enum class ServicePickupMode(val label: String, val badge: String) {
@@ -416,7 +417,12 @@ data class RepairWorkState(
     val workbenchPitch: Float = 0f,
     val fieldStage: Int = 0,
     val fieldConnections: Set<String> = emptySet(),
-    val ladderElevation: Float = 0f
+    val ladderElevation: Float = 0f,
+    val minigameSeed: Int = 0,
+    val rj45Standard: String = "T568B",
+    val faultComponentId: String = "cmp_cap",
+    val difficultyTier: String = "Normal",
+    val cableOrderSeed: List<Int> = listOf(0, 1, 2, 3)
 )
 
 enum class MinigameType(
@@ -919,6 +925,22 @@ data class JobGradeResult(
     val usedConnectors: Int = 2
 )
 
+@Keep
+data class CustomerRatingSummary(
+    val customerName: String = "Pelanggan",
+    val ticketCode: String = "#001",
+    val serviceTitle: String = "Servis Router WiFi",
+    val comment: String = "Wah, mantap! Internet langsung ngebut. Makasih banyak ya, Mas!",
+    val stars: Int = 5,
+    val sentimentLabel: String = "Puas banget!",
+    val payoutAmount: Long = 0L,
+    val reputationDelta: Int = 2,
+    val xpDelta: Int = 35,
+    val portraitSeed: Int = 0,
+    val isFemale: Boolean = false,
+    val isPickupHandover: Boolean = false
+)
+
 enum class TutorialStep(
     val stepNumber: Int,
     val title: String,
@@ -1116,6 +1138,7 @@ data class GameState(
     val aiTier: AiTier = AiTier.NONE,
     val inventory: InventoryState = InventoryState(),
     val pendingShipments: List<StockShipment> = emptyList(),
+    val arrivingShipments: List<StockShipment> = emptyList(),
     val furniture: List<PlacedFurniture> = defaultLevel1Furniture(),
     val packages: List<InternetPackage> = defaultPackages(),
     val customers: List<Customer> = defaultInitialCustomers(),

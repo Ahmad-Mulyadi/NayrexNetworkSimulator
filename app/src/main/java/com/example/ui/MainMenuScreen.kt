@@ -153,6 +153,10 @@ fun MainMenuScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
     var showLocalWarningDialog by remember { mutableStateOf(false) }
+    val releasePrefs = remember(context) { context.getSharedPreferences(PREF_UPDATE_LOG, android.content.Context.MODE_PRIVATE) }
+    var showUpdateLog by remember {
+        mutableStateOf(releasePrefs.getString(KEY_LAST_SEEN_VERSION, "") != NAYREX_APP_VERSION)
+    }
     var signInError by remember { mutableStateOf<String?>(null) }
 
     val latestLocal = remember(localSaves) { localSaves.firstOrNull() }
@@ -271,7 +275,7 @@ fun MainMenuScreen(
             }
 
             Text(
-                text = "v2.0.0",
+                text = "v$NAYREX_APP_VERSION",
                 color = Color(0xFF93C5FD),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold
@@ -386,6 +390,33 @@ fun MainMenuScreen(
                 }
             }
 
+            Surface(
+                color = Color(0xE80C1F3E),
+                shape = RoundedCornerShape(12.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .border(1.5.dp, Brush.horizontalGradient(listOf(NayrexCtaGoldMid, NayrexCyanBright)), RoundedCornerShape(12.dp))
+                    .clickable { showUpdateLog = true }
+                    .testTag("menu_update_log_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = "Update Log", tint = NayrexCtaGoldTop, modifier = Modifier.size(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Update Log", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Catatan Rilis v$NAYREX_APP_VERSION", color = Color(0xFF93C5FD), fontSize = 10.sp)
+                    }
+                    Surface(color = NayrexCtaGoldMid, shape = RoundedCornerShape(6.dp)) {
+                        Text("BARU", color = NayrexCtaGoldInk, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                }
+            }
+
             Text(
                 text = "Nayrex Network — Maju Bersama, Terhubung Selamanya",
                 color = Color(0xFFDBEAFE),
@@ -479,6 +510,15 @@ fun MainMenuScreen(
                 }
             }
         }
+    }
+
+    if (showUpdateLog) {
+        UpdateLogModal(
+            onDismiss = {
+                releasePrefs.edit().putString(KEY_LAST_SEEN_VERSION, NAYREX_APP_VERSION).apply()
+                showUpdateLog = false
+            }
+        )
     }
 
     if (showCredits) {

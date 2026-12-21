@@ -857,7 +857,7 @@ fun RepairMinigameOverlay(
                     key(currentType, session.minigameIndex, resetCounter) {
                         when (currentType) {
                             MinigameType.ROUTER_ASSEMBLY -> RouterAssemblyGame(onUpdate3dVisuals, onCompleteMinigame)
-                            MinigameType.CABLE_CONNECTION -> CableConnectionGame(onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CABLE_CONNECTION -> CableConnectionGame(repairWork, learnModeEnabled, onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.ROUTER_TROUBLESHOOTING -> RouterTroubleshootingGame(
                                 repairWork = repairWork,
                                 onSelectScrew = onSelectScrew,
@@ -902,7 +902,7 @@ fun RepairMinigameOverlay(
                                 onDone = onCompleteMinigame
                             )
                             MinigameType.SOLDERING -> SolderingGame(repairWork, onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
-                            MinigameType.CONNECTOR_CRIMP -> ConnectorCrimpGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
+                            MinigameType.CONNECTOR_CRIMP -> ConnectorCrimpGame(repairWork, learnModeEnabled, onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.CABLE_TEST -> CableTestGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
                             MinigameType.FIBER_MAINTENANCE -> FiberMaintenanceGame(onUpdateRepairWork, onPlaySfx, onUpdate3dVisuals, onCompleteMinigame)
                         }
@@ -1055,28 +1055,51 @@ private fun RouterAssemblyGame(
 
 @Composable
 private fun CableConnectionGame(
+    repairWork: RepairWorkState,
+    isLearnMode: Boolean,
     onUpdate3d: (Float, Boolean, Boolean) -> Unit,
     onDone: (Int) -> Unit
 ) {
-    val pairs = listOf(
-        "Kabel Fiber Hijau (SC-APC)" to "Port PON Optik",
-        "Kabel Biru Cat6" to "Port WAN Biru",
-        "Kabel Kuning Patch" to "Port LAN 1",
-        "Adaptor 12V DC" to "Port Power"
-    )
+    val basePairs = remember {
+        listOf(
+            "Kabel Fiber Hijau (SC-APC)" to "Port PON Optik",
+            "Kabel Biru Cat6" to "Port WAN Biru",
+            "Kabel Kuning Patch" to "Port LAN 1",
+            "Adaptor 12V DC" to "Port Power"
+        )
+    }
+    val orderedCables = remember(repairWork.minigameSeed, repairWork.cableOrderSeed) {
+        val idx = repairWork.cableOrderSeed.filter { it in basePairs.indices }.ifEmpty { listOf(0, 1, 2, 3) }
+        idx.map { basePairs[it] }
+    }
+    val orderedPorts = remember(repairWork.minigameSeed) {
+        val rng = kotlin.random.Random(repairWork.minigameSeed xor 0x5A3)
+        basePairs.shuffled(rng)
+    }
     var selectedCable by remember { mutableStateOf<String?>(null) }
     var matched by remember { mutableStateOf(setOf<String>()) }
     var mistakes by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(matched) {
-        onUpdate3d(0.3f + matched.size * 0.17f, false, matched.size < pairs.size)
+        onUpdate3d(0.3f + matched.size * 0.17f, false, matched.size < basePairs.size)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Pilih kabel lalu hubungkan ke port yang sesuai (${matched.size}/4):", color = NayrexTextPrimary, fontWeight = FontWeight.Bold)
+        Text(
+            "Pilih kabel lalu hubungkan ke port yang sesuai (${matched.size}/4) • ${repairWork.difficultyTier}:",
+            color = NayrexTextPrimary,
+            fontWeight = FontWeight.Bold
+        )
+        if (isLearnMode) {
+            Text(
+                "Petunjuk: Cocokkan warna kabel dengan fungsi port (Hijau→PON, Biru→WAN, Kuning→LAN, Adaptor→Power).",
+                style = MaterialTheme.typography.labelSmall,
+                color = NayrexCyanBright
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                pairs.forEach { (cable, _) ->
+                orderedCables.forEach { (cable, _) ->
                     val isMatched = cable in matched
                     val isSel = selectedCable == cable
                     OutlinedButton(
@@ -1089,21 +1112,21 @@ private fun CableConnectionGame(
                                 else -> NayrexNavySurface
                             }
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
                     ) {
                         Text(cable, style = MaterialTheme.typography.labelSmall, color = NayrexTextPrimary)
                     }
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                pairs.reversed().forEach { (cable, port) ->
+                orderedPorts.forEach { (cable, port) ->
                     val isMatched = cable in matched
                     Button(
                         onClick = {
                             if (selectedCable == cable) {
                                 matched = matched + cable
                                 selectedCable = null
-                                if (matched.size == pairs.size) {
+                                if (matched.size == basePairs.size) {
                                     onDone((100 - mistakes * 8).coerceAtLeast(65))
                                 }
                             } else if (selectedCable != null) {
@@ -1114,7 +1137,7 @@ private fun CableConnectionGame(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isMatched) NayrexEmerald else NayrexBlue
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
                     ) {
                         Text(port, style = MaterialTheme.typography.labelSmall)
                     }
@@ -1633,8 +1656,8 @@ private fun MultimeterQuizGame(
     onUpdate3d: (Float, Boolean, Boolean) -> Unit,
     onDone: (Int) -> Unit
 ) {
-    val scenarios = remember {
-        listOf(
+    val scenarios = remember(repairWork.minigameSeed) {
+        val pool = listOf(
             Triple(
                 "Ukur Resistor R04 di PCB (mode Ω)! Berapakah pembacaan sebenarnya?",
                 MultimeterMode.RESISTANCE to "cmp_r220",
@@ -1649,8 +1672,17 @@ private fun MultimeterQuizGame(
                 "Ukur jalur daya IC WiFi U1 (mode DC V)! Berapa tegangan normalnya?",
                 MultimeterMode.DC_VOLTS to "cmp_ic",
                 listOf("3,31 Volt DC — Normal" to true, "331 MegaOhm (MΩ)" to false, "3,31 Hertz (Hz)" to false)
+            ),
+            Triple(
+                "Cek Kapasitor C12 (mode DC V)! Nilai tegangan rail suplai normal?",
+                MultimeterMode.DC_VOLTS to "cmp_cap",
+                listOf("11,9 Volt DC — Normal" to true, "11,9 KiloOhm (kΩ)" to false, "0,18 Volt (Drop)" to false)
             )
         )
+        val rng = kotlin.random.Random(repairWork.minigameSeed xor 0x2F1)
+        pool.shuffled(rng).take(3).map { (q, modeAndId, opts) ->
+            Triple(q, modeAndId, opts.shuffled(rng))
+        }
     }
     var roundIdx by remember { mutableIntStateOf(0) }
     var measuredThisRound by remember { mutableStateOf(false) }
@@ -1955,17 +1987,23 @@ private fun SolderingGame(
 
 @Composable
 private fun ConnectorCrimpGame(
+    repairWork: RepairWorkState,
+    isLearnMode: Boolean,
     onUpdateRepairWork: ((RepairWorkState) -> RepairWorkState) -> Unit,
     onPlaySfx: (SoundEffect) -> Unit,
     onUpdate3d: (Float, Boolean, Boolean) -> Unit,
     onDone: (Int) -> Unit
 ) {
+    val std = repairWork.rj45Standard.ifBlank { "T568B" }
+    val stdHint = if (std == "T568A") "Putih-Hijau, Hijau, Putih-Oranye, Biru..." else "Putih-Oranye, Oranye, Putih-Hijau, Biru..."
     var step by remember { mutableIntStateOf(0) }
-    val stages = listOf(
-        "1. Kupas Jaket Kabel Biru Cat6",
-        "2. Susun T568B (Putih-Oranye .. Cokelat)",
-        "3. Masukkan Plug RJ45 & Kunci Tang Crimp"
-    )
+    val stages = remember(std) {
+        listOf(
+            "1. Kupas Jaket Kabel Biru Cat6",
+            "2. Susun $std (${if (std == "T568A") "P-Hijau .. Cokelat" else "P-Oranye .. Cokelat"})",
+            "3. Masukkan Plug RJ45 & Kunci Tang Crimp"
+        )
+    }
 
     LaunchedEffect(Unit) {
         onUpdateRepairWork { it.copy(activeTool = WorkbenchTool.CRIMPING, cableCrimped = false) }
@@ -1973,7 +2011,14 @@ private fun ConnectorCrimpGame(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Zoom 3D Kabel Ethernet: Ikuti urutan terminasi T568B (${step}/3):", color = NayrexCyanBright, fontWeight = FontWeight.Bold)
+        Text(
+            "Zoom 3D Kabel Ethernet: Ikuti standar $std (${step}/3) • ${repairWork.difficultyTier}:",
+            color = NayrexCyanBright,
+            fontWeight = FontWeight.Bold
+        )
+        if (isLearnMode) {
+            Text("Urutan $std: $stdHint", style = MaterialTheme.typography.labelSmall, color = Color(0xFFBAE6FD))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             stages.forEachIndexed { idx, label ->
                 val done = idx < step
@@ -1997,7 +2042,7 @@ private fun ConnectorCrimpGame(
                         containerColor = if (done) NayrexEmerald else NayrexBlue,
                         contentColor = Color.White
                     ),
-                    modifier = Modifier.weight(1f).height(50.dp)
+                    modifier = Modifier.weight(1f).height(50.dp).minimumInteractiveComponentSize()
                 ) {
                     Text(if (done) "Selesai" else label, style = MaterialTheme.typography.labelSmall)
                 }

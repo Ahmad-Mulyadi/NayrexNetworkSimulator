@@ -656,12 +656,21 @@ fun UpgradeBoardModal(
         "Ekspansi & Armada"
     )
     var selectedTab by remember { mutableIntStateOf(0) }
+    var processingItemId by remember { mutableStateOf<String?>(null) }
     val previewRenderer = remember { UpgradePreviewRenderer() }
     var previewGlView by remember { mutableStateOf<GLSurfaceView?>(null) }
+
+    LaunchedEffect(processingItemId) {
+        if (processingItemId != null) {
+            kotlinx.coroutines.delay(260L)
+            processingItemId = null
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
             previewGlView?.onPause()
+            previewGlView = null
         }
     }
 
@@ -773,11 +782,16 @@ fun UpgradeBoardModal(
                         factory = { ctx ->
                             GLSurfaceView(ctx).apply {
                                 setEGLContextClientVersion(2)
-                                setZOrderMediaOverlay(true)
+                                isFocusable = false
+                                isFocusableInTouchMode = false
+                                isClickable = false
                                 setRenderer(previewRenderer)
                                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                                 previewGlView = this
                             }
+                        },
+                        update = { view ->
+                            if (previewGlView !== view) previewGlView = view
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -844,10 +858,13 @@ fun UpgradeBoardModal(
                         val itemsList = FurnitureType.entries.filter { it.category == cat }
                         val allowRepeats = cat == FurnitureCategory.WALL_DECOR || cat == FurnitureCategory.OFFICE_DECOR || cat == FurnitureCategory.LIGHTING
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(itemsList) { furn ->
+                            items(itemsList, key = { it.name }) { furn ->
+                                val itemId = "furn_${furn.name}"
                                 val owned = state.furniture.any { it.type == furn } && !allowRepeats && furn != FurnitureType.TECH_DESK && furn != FurnitureType.SUPPLY_RACK
+                                val locked = state.officeLevel.level < furn.minOfficeLevel
+                                val affordable = state.balance >= furn.cost
                                 val previewTarget = UpgradePreviewTarget(
-                                    id = "furn_${furn.name}",
+                                    id = itemId,
                                     title = furn.displayName,
                                     subtitle = furn.interactionHint,
                                     kind = PreviewKind.FURNITURE,
@@ -870,9 +887,16 @@ fun UpgradeBoardModal(
                                     },
                                     selected = selectedPreview.id == previewTarget.id,
                                     owned = owned,
+                                    lockedLabel = if (locked) "TERKUNCI Lv.${furn.minOfficeLevel}" else null,
+                                    affordable = affordable,
+                                    isProcessing = processingItemId == itemId,
+                                    actionPrefix = "BELI",
                                     priceText = formatRupiah(furn.cost),
+                                    testTag = "upgrade_buy_${furn.name.lowercase()}",
                                     onSelect = { selectedPreview = previewTarget },
                                     onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = itemId
                                         selectedPreview = previewTarget
                                         vm.buyFurniture(furn)
                                     }
@@ -890,7 +914,7 @@ fun UpgradeBoardModal(
                             Triple("CABLE_TESTER", "Optical Fiber Meter", "Deteksi redaman fiber lebih akurat")
                         )
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            item {
+                            item(key = "pc_tier_upg") {
                                 val nextPc = (state.pcTier + 1).coerceAtMost(3)
                                 val pcCost = if (state.pcTier == 1) 4_500_000L else 9_000_000L
                                 val pcTarget = UpgradePreviewTarget(
@@ -911,15 +935,21 @@ fun UpgradeBoardModal(
                                     icon = Icons.Default.Monitor,
                                     selected = selectedPreview.id == pcTarget.id,
                                     owned = state.pcTier >= 3,
+                                    affordable = state.balance >= pcCost,
+                                    isProcessing = processingItemId == "pc_tier_upg",
+                                    actionPrefix = "UPGRADE",
                                     priceText = formatRupiah(pcCost),
+                                    testTag = "upgrade_buy_pc_tier",
                                     onSelect = { selectedPreview = pcTarget },
                                     onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = "pc_tier_upg"
                                         selectedPreview = pcTarget
                                         vm.upgradePcTier()
                                     }
                                 )
                             }
-                            items(hardwareEntries) { (hwKey, hwName, hwDesc) ->
+                            items(hardwareEntries, key = { it.first }) { (hwKey, hwName, hwDesc) ->
                                 val hwTarget = UpgradePreviewTarget(
                                     id = "hw_$hwKey",
                                     title = hwName,
@@ -939,6 +969,7 @@ fun UpgradeBoardModal(
                                     selected = selectedPreview.id == hwTarget.id,
                                     owned = true,
                                     priceText = "Preview",
+                                    testTag = "upgrade_preview_${hwKey.lowercase()}",
                                     onSelect = { selectedPreview = hwTarget },
                                     onBuy = { selectedPreview = hwTarget }
                                 )
@@ -955,24 +986,36 @@ fun UpgradeBoardModal(
                             "Hendra Kusuma" to EmployeeRole.OPS_MANAGER
                         )
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(candidates) { (name, role) ->
+                            items(candidates, key = { it.first }) { (name, role) ->
+                                val itemId = "hire_$name"
                                 val hired = state.employees.any { it.name == name }
+                                val slotFull = !hired && state.employees.size >= state.officeLevel.maxEmployees
                                 UpgradePaperItemCard(
                                     title = "$name (${role.title})",
                                     description = "Gaji ${formatRupiah(role.baseWeeklySalary)}/mgg • Slot ${state.employees.size}/${state.officeLevel.maxEmployees}",
                                     icon = Icons.Default.PersonAdd,
                                     selected = false,
                                     owned = hired,
+                                    lockedLabel = if (slotFull) "SLOT PENUH" else null,
+                                    affordable = state.balance >= 500_000L,
+                                    isProcessing = processingItemId == itemId,
+                                    actionPrefix = "REKRUT",
                                     priceText = "Rp 500.000",
+                                    testTag = "upgrade_hire_${role.name.lowercase()}",
                                     onSelect = {},
-                                    onBuy = { vm.hireEmployee(name, role) }
+                                    onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = itemId
+                                        vm.hireEmployee(name, role)
+                                    }
                                 )
                             }
                         }
                     }
                     7 -> {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(ServiceZone.entries) { z ->
+                            items(ServiceZone.entries, key = { it.name }) { z ->
+                                val itemId = "zone_${z.name}"
                                 val unlocked = z in state.unlockedZones
                                 UpgradePaperItemCard(
                                     title = "Area ${z.displayName}",
@@ -980,21 +1023,37 @@ fun UpgradeBoardModal(
                                     icon = Icons.Default.LocationOn,
                                     selected = false,
                                     owned = unlocked,
+                                    affordable = state.balance >= z.unlockCost,
+                                    isProcessing = processingItemId == itemId,
+                                    actionPrefix = "BUKA",
                                     priceText = formatRupiah(z.unlockCost),
+                                    testTag = "upgrade_zone_${z.name.lowercase()}",
                                     onSelect = {},
-                                    onBuy = { vm.unlockZone(z) }
+                                    onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = itemId
+                                        vm.unlockZone(z)
+                                    }
                                 )
                             }
-                            item {
+                            item(key = "olt_expand") {
                                 UpgradePaperItemCard(
                                     title = "Ekspansi OLT +250 Mbps",
                                     description = "Kapasitas saat ini ${state.bandwidthCapacityMbps} Mbps.",
                                     icon = Icons.Default.Speed,
                                     selected = false,
                                     owned = false,
+                                    affordable = state.balance >= 6_000_000L,
+                                    isProcessing = processingItemId == "olt_expand",
+                                    actionPrefix = "UPGRADE",
                                     priceText = "Rp 6.000.000",
+                                    testTag = "upgrade_olt_expand",
                                     onSelect = {},
-                                    onBuy = { vm.expandBandwidth() }
+                                    onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = "olt_expand"
+                                        vm.expandBandwidth()
+                                    }
                                 )
                             }
                         }
@@ -1002,7 +1061,7 @@ fun UpgradeBoardModal(
                     else -> {
                         val nextLv = OfficeLevel.entries.firstOrNull { it.level == state.officeLevel.level + 1 }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            item {
+                            item(key = "office_next") {
                                 val offTarget = UpgradePreviewTarget(
                                     id = "office_next",
                                     title = nextLv?.let { "Upgrade Kantor: ${it.title}" } ?: "Kantor Level Maksimal",
@@ -1021,31 +1080,46 @@ fun UpgradeBoardModal(
                                     icon = Icons.Default.DomainAdd,
                                     selected = selectedPreview.id == offTarget.id,
                                     owned = nextLv == null,
+                                    affordable = nextLv == null || state.balance >= nextLv.upgradeCost,
+                                    isProcessing = processingItemId == "office_next",
+                                    actionPrefix = "UPGRADE",
                                     priceText = nextLv?.let { formatRupiah(it.upgradeCost) } ?: "MAKS",
+                                    testTag = "upgrade_office_next",
                                     onSelect = { selectedPreview = offTarget },
                                     onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = "office_next"
                                         selectedPreview = offTarget
                                         vm.buyOfficeUpgrade()
                                     }
                                 )
                             }
-                            item {
+                            item(key = "branch_new") {
                                 UpgradePaperItemCard(
                                     title = "Buka Kantor Cabang Baru",
                                     description = "Cabang aktif saat ini: ${state.branchCount} lokasi (+8 Reputasi).",
                                     icon = Icons.Default.Store,
                                     selected = false,
                                     owned = false,
+                                    affordable = state.balance >= 40_000_000L,
+                                    isProcessing = processingItemId == "branch_new",
+                                    actionPrefix = "BELI",
                                     priceText = "Rp 40.000.000",
+                                    testTag = "upgrade_open_branch",
                                     onSelect = {},
-                                    onBuy = { vm.openBranchOffice() }
+                                    onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = "branch_new"
+                                        vm.openBranchOffice()
+                                    }
                                 )
                             }
-                            items(VehicleType.entries.filter { it != VehicleType.FOOT }) { v ->
+                            items(VehicleType.entries.filter { it != VehicleType.FOOT }, key = { it.name }) { v ->
+                                val itemId = "veh_${v.name}"
                                 val owned = state.ownedVehicle.ordinal >= v.ordinal
                                 val estMins = (28f / v.travelSpeedBoost).toInt()
                                 val vehTarget = UpgradePreviewTarget(
-                                    id = "veh_${v.name}",
+                                    id = itemId,
                                     title = v.displayName,
                                     subtitle = "Armada Lapangan 3D",
                                     kind = PreviewKind.VEHICLE,
@@ -1062,9 +1136,15 @@ fun UpgradeBoardModal(
                                     icon = Icons.Default.DirectionsCar,
                                     selected = selectedPreview.id == vehTarget.id,
                                     owned = owned,
+                                    affordable = state.balance >= v.cost,
+                                    isProcessing = processingItemId == itemId,
+                                    actionPrefix = "BELI",
                                     priceText = formatRupiah(v.cost),
+                                    testTag = "upgrade_buy_${v.name.lowercase()}",
                                     onSelect = { selectedPreview = vehTarget },
                                     onBuy = {
+                                        if (processingItemId != null) return@UpgradePaperItemCard
+                                        processingItemId = itemId
                                         selectedPreview = vehTarget
                                         vm.buyVehicle(v)
                                     }
@@ -1181,13 +1261,14 @@ fun UpgradeBoardModal(
                                     Triple("cargo", "Upgrade Bagasi (${vl.cargoUpgradeLevel}/4)", "Tambah kapasitas +1 Router & +2 Kabel"),
                                     Triple("fuel", "Upgrade Tangki BBM (${vl.fuelTankLevel}/4)", "Hemat konsumsi BBM & isi penuh tangki")
                                 )
-                                items(vehicleSubsystems) { (subKey, title, desc) ->
+                                items(vehicleSubsystems, key = { "sub_${it.first}" }) { (subKey, title, desc) ->
                                     val curLv = when (subKey) {
                                         "engine" -> vl.engineUpgradeLevel
                                         "cargo" -> vl.cargoUpgradeLevel
                                         else -> vl.fuelTankLevel
                                     }
                                     val cost = 1_800_000L + curLv * 1_200_000L
+                                    val itemId = "sub_$subKey"
                                     UpgradePaperItemCard(
                                         title = title,
                                         description = desc,
@@ -1198,9 +1279,17 @@ fun UpgradeBoardModal(
                                         },
                                         selected = false,
                                         owned = curLv >= 4,
+                                        affordable = state.balance >= cost,
+                                        isProcessing = processingItemId == itemId,
+                                        actionPrefix = "UPGRADE",
                                         priceText = if (curLv >= 4) "MAKS" else formatRupiah(cost),
+                                        testTag = "upgrade_veh_sub_$subKey",
                                         onSelect = {},
-                                        onBuy = { vm.upgradeVehicleSubsystem(subKey) }
+                                        onBuy = {
+                                            if (processingItemId != null) return@UpgradePaperItemCard
+                                            processingItemId = itemId
+                                            vm.upgradeVehicleSubsystem(subKey)
+                                        }
                                     )
                                 }
                             }
@@ -1239,6 +1328,11 @@ private fun UpgradePaperItemCard(
     selected: Boolean,
     owned: Boolean,
     priceText: String,
+    lockedLabel: String? = null,
+    affordable: Boolean = true,
+    isProcessing: Boolean = false,
+    actionPrefix: String = "BELI",
+    testTag: String = "",
     onSelect: () -> Unit,
     onBuy: () -> Unit
 ) {
@@ -1260,29 +1354,77 @@ private fun UpgradePaperItemCard(
                 .background(NayrexNavyElevated),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = NayrexCyanBright, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, tint = if (lockedLabel != null) NayrexTextMuted else NayrexCyanBright, modifier = Modifier.size(22.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = NayrexTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(description, style = MaterialTheme.typography.labelSmall, color = NayrexTextMuted, maxLines = 2)
         }
-        if (owned) {
-            Surface(color = NayrexEmerald, shape = RoundedCornerShape(6.dp)) {
-                Text(
-                    "✓ DIMILIKI",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                )
+        when {
+            owned -> {
+                Surface(color = NayrexEmerald, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        "✓ DIMILIKI",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
             }
-        } else {
-            Button(
-                onClick = onBuy,
-                colors = ButtonDefaults.buttonColors(containerColor = NayrexCyanBright, contentColor = NayrexOnAccent),
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
-            ) {
-                Text(priceText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+            lockedLabel != null -> {
+                Surface(
+                    color = Color(0xFF334155),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.border(1.dp, Color(0xFF64748B), RoundedCornerShape(6.dp))
+                ) {
+                    Text(
+                        lockedLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFE2E8F0),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            isProcessing -> {
+                Surface(
+                    color = Color(0xFF1D4ED8),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        "DIPROSES...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            else -> {
+                Button(
+                    onClick = onBuy,
+                    enabled = affordable,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (actionPrefix == "UPGRADE") NayrexCtaGoldMid else NayrexCyanBright,
+                        contentColor = if (actionPrefix == "UPGRADE") NayrexCtaGoldInk else NayrexOnAccent,
+                        disabledContainerColor = Color(0xFF3B1F29),
+                        disabledContentColor = Color(0xFFFCA5A5)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            if (!affordable) "SALDO KURANG" else actionPrefix,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(priceText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
             }
         }
     }
